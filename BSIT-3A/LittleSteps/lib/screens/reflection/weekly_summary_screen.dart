@@ -43,6 +43,7 @@ class WeeklySummaryScreen extends StatefulWidget {
     this.childAgeBand,
     this.summaryService,
     this.onFindIdea,
+    this.refreshKey = 0,
   });
 
   /// Initial view state override for widget tests.
@@ -65,6 +66,9 @@ class WeeklySummaryScreen extends StatefulWidget {
 
   /// Optional callback invoked when the caregiver taps "Find a 10-minute idea".
   final VoidCallback? onFindIdea;
+
+  /// Counter incremented by the app shell to reload the weekly summary.
+  final int refreshKey;
 
   @override
   State<WeeklySummaryScreen> createState() => _WeeklySummaryScreenState();
@@ -200,7 +204,25 @@ class _WeeklySummaryScreenState extends State<WeeklySummaryScreen> {
     }
   }
 
-  Future<void> _loadWeeklySummary([String? weekId, String? childId]) async {
+  @override
+  void didUpdateWidget(covariant WeeklySummaryScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refreshKey != widget.refreshKey &&
+        widget.summaries == null &&
+        _initialLoadStarted) {
+      _loadWeeklySummary(
+        _selectedWeekId.isEmpty ? null : _selectedWeekId,
+        null,
+        true,
+      );
+    }
+  }
+
+  Future<void> _loadWeeklySummary([
+    String? weekId,
+    String? childId,
+    bool silent = false,
+  ]) async {
     final targetChildId = childId ?? _childId;
     if (targetChildId == null) {
       if (mounted) {
@@ -254,12 +276,15 @@ class _WeeklySummaryScreenState extends State<WeeklySummaryScreen> {
       });
     } on NoConnectionApiException {
       if (!mounted || targetChildId != _lastChildId) return;
+      if (silent && _currentState == WeeklySummaryViewState.ready) return;
       setState(() => _currentState = WeeklySummaryViewState.offline);
     } on TimeoutApiException {
       if (!mounted || targetChildId != _lastChildId) return;
+      if (silent && _currentState == WeeklySummaryViewState.ready) return;
       setState(() => _currentState = WeeklySummaryViewState.offline);
     } catch (_) {
       if (!mounted || targetChildId != _lastChildId) return;
+      if (silent && _currentState == WeeklySummaryViewState.ready) return;
       setState(() => _currentState = WeeklySummaryViewState.error);
     }
   }
@@ -331,11 +356,18 @@ class _WeeklySummaryScreenState extends State<WeeklySummaryScreen> {
               ),
           ] else if (currentSummary == null || currentSummary.isEmptyWeek)
             WeeklySummaryEmptyCard(
-              onFindIdea: () {
+              onFindIdea: () async {
                 if (widget.onFindIdea != null) {
                   widget.onFindIdea!();
                 } else {
-                  Navigator.pushNamed(context, AppRoutes.aiSuggest);
+                  await Navigator.pushNamed(context, AppRoutes.aiSuggest);
+                  if (mounted && widget.summaries == null) {
+                    _loadWeeklySummary(
+                      _selectedWeekId.isEmpty ? null : _selectedWeekId,
+                      null,
+                      true,
+                    );
+                  }
                 }
               },
             )

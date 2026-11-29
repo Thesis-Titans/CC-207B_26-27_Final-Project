@@ -226,9 +226,11 @@ class _TodayScreenState extends State<TodayScreen> {
       _advisorySeen = TodayAdvisoryStorage.hasSeen(_advisoryKey);
       _syncActiveChildIfNeeded();
     }
-    if (oldWidget.planRefreshKey != widget.planRefreshKey) {
+    if (oldWidget.planRefreshKey != widget.planRefreshKey &&
+        widget.initialPlans == null &&
+        widget.initialState == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _loadTodayPlan();
+        if (mounted) _loadTodayPlan(silent: true);
       });
     }
   }
@@ -325,7 +327,10 @@ class _TodayScreenState extends State<TodayScreen> {
 
   void _announce(String message) => announceForAccessibility(context, message);
 
-  Future<void> _loadTodayPlan({String? childIdOverride}) async {
+  Future<void> _loadTodayPlan({
+    String? childIdOverride,
+    bool silent = false,
+  }) async {
     final targetChildId = childIdOverride ?? _activeChildIdOrNull;
     if (targetChildId == null) {
       if (!mounted) return;
@@ -337,7 +342,17 @@ class _TodayScreenState extends State<TodayScreen> {
     }
     _loadedChildId = targetChildId;
 
+    if (silent && widget.initialDate == null) {
+      _currentDate = DateTime.now();
+    }
+
+    final keepVisible =
+        silent &&
+        (_viewState == TodayViewState.ready ||
+            _viewState == TodayViewState.empty);
+
     if (_isOffline) {
+      if (keepVisible) return;
       setState(() {
         _viewState = TodayViewState.offline;
       });
@@ -345,10 +360,12 @@ class _TodayScreenState extends State<TodayScreen> {
       return;
     }
 
-    setState(() {
-      _viewState = TodayViewState.loading;
-      _errorMessage = null;
-    });
+    if (!keepVisible) {
+      setState(() {
+        _viewState = TodayViewState.loading;
+        _errorMessage = null;
+      });
+    }
 
     final planService = _resolvePlanService();
     final catalogService = _resolveCatalogService();
@@ -417,6 +434,7 @@ class _TodayScreenState extends State<TodayScreen> {
       });
     } on NoConnectionApiException {
       if (!mounted || targetChildId != _loadedChildId) return;
+      if (keepVisible) return;
       setState(() {
         _viewState = TodayViewState.offline;
         _isOffline = true;
@@ -424,6 +442,7 @@ class _TodayScreenState extends State<TodayScreen> {
       _announce('Working offline. Planned activities for today.');
     } on ApiException catch (e) {
       if (!mounted || targetChildId != _loadedChildId) return;
+      if (keepVisible) return;
       setState(() {
         _viewState = TodayViewState.error;
         if (e.statusCode == 404 ||
@@ -437,6 +456,7 @@ class _TodayScreenState extends State<TodayScreen> {
       _announce(_errorMessage ?? 'An error occurred loading today plan');
     } catch (_) {
       if (!mounted) return;
+      if (keepVisible) return;
       setState(() {
         _viewState = _isOffline ? TodayViewState.offline : TodayViewState.error;
         _errorMessage =

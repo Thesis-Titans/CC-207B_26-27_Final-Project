@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -8,6 +9,7 @@ import 'package:littlesteps/models/auth_user.dart';
 import 'package:littlesteps/models/child.dart';
 import 'package:littlesteps/models/summary.dart';
 import 'package:littlesteps/screens/reflection/weekly_summary_screen.dart';
+import 'package:littlesteps/screens/reflection/widgets/weekly_summary_states.dart';
 import 'package:littlesteps/services/api_client.dart';
 import 'package:littlesteps/services/auth_service.dart';
 import 'package:littlesteps/services/auth_session_state.dart';
@@ -283,6 +285,87 @@ void main() {
       expect(find.text('2'), findsOneWidget);
       expect(find.text('Leo enjoyed exploring tummy time.'), findsOneWidget);
       expect(find.text('Maya enjoyed talking games this week.'), findsNothing);
+    });
+
+    testWidgets('reloads quietly when refreshKey is incremented', (
+      tester,
+    ) async {
+      final childMaya = Child(
+        id: 'child-maya',
+        nickname: 'Maya',
+        ageBand: '12-23m',
+        birthMonthYear: '2025-05',
+        createdAt: DateTime(2025, 5, 1),
+        updatedAt: DateTime(2025, 5, 1),
+      );
+
+      var summaryCalls = 0;
+      Completer<void>? secondCallGate;
+
+      final mockClient = MockClient((request) async {
+        if (request.url.path.contains('/summary/weekly')) {
+          summaryCalls++;
+          if (summaryCalls == 2 && secondCallGate != null) {
+            await secondCallGate.future;
+          }
+          return http.Response(
+            jsonEncode({
+              'id': '2026-W43',
+              'weekStartDate': '2026-10-19',
+              'weekEndDate': '2026-10-25',
+              'completedActivityCount': summaryCalls == 1 ? 2 : 5,
+              'observedMilestoneCount': 1,
+              'totalPlannedActivities': summaryCalls == 1 ? 2 : 5,
+              'domainDistribution': {'language': summaryCalls == 1 ? 2 : 5},
+              'topActivityIds': ['act-1'],
+              'reflectionPrompt': 'Maya enjoyed talking games this week.',
+              'generatedAt': '2026-10-25T18:00:00.000Z',
+            }),
+            200,
+          );
+        }
+        return http.Response(jsonEncode([]), 200);
+      });
+
+      final apiClient = ApiClient(
+        baseUrl: 'http://test',
+        httpClient: mockClient,
+      );
+      final summaryService = SummaryService(apiClient: apiClient);
+      final sessionState = AuthSessionState(authService: _FakeAuthService());
+      sessionState.setActiveChild(childMaya);
+
+      Widget buildScreen(int refreshKey) {
+        return AuthScope(
+          sessionState: sessionState,
+          apiClient: apiClient,
+          child: MaterialApp(
+            home: WeeklySummaryScreen(
+              summaryService: summaryService,
+              refreshKey: refreshKey,
+            ),
+          ),
+        );
+      }
+
+      await tester.pumpWidget(buildScreen(0));
+      await tester.pumpAndSettle();
+
+      expect(summaryCalls, 1);
+      expect(find.text('2'), findsOneWidget);
+
+      secondCallGate = Completer<void>();
+      await tester.pumpWidget(buildScreen(1));
+      await tester.pump();
+
+      expect(summaryCalls, 2);
+      expect(find.byType(WeeklySummaryLoadingView), findsNothing);
+      expect(find.text('2'), findsOneWidget);
+
+      secondCallGate.complete();
+      await tester.pumpAndSettle();
+
+      expect(find.text('5'), findsOneWidget);
     });
   });
 }
