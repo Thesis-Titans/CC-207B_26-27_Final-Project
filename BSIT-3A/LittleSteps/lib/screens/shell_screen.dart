@@ -105,6 +105,7 @@ class _ShellScreenState extends State<ShellScreen> {
 
   int _currentIndex = 0;
   int _todayPlanRefreshKey = 0;
+  int _weeklyRefreshKey = 0;
   List<Child> _children = [];
   Map<String, Activity> _scheduledActivityDetails = {};
   bool _isLoadingChildren = false;
@@ -166,6 +167,12 @@ class _ShellScreenState extends State<ShellScreen> {
 
   void _selectDestination(int index) {
     setState(() {
+      if (index != _currentIndex) {
+        // Tabs stay mounted in the IndexedStack, so Today and This week
+        // reload quietly when opened to reflect changes from other tabs or Idea Helper.
+        if (index == 0) _todayPlanRefreshKey++;
+        if (index == 4) _weeklyRefreshKey++;
+      }
       _currentIndex = index;
     });
   }
@@ -222,7 +229,10 @@ class _ShellScreenState extends State<ShellScreen> {
       onAddChild: () => Navigator.pushNamed(context, AppRoutes.childrenAdd),
     );
 
-    final exploreScreen = ExploreScreen(onPlanAdded: _handlePlanAdded);
+    final exploreScreen = ExploreScreen(
+      onPlanAdded: _handlePlanAdded,
+      onPlansMayHaveChanged: () => setState(() => _todayPlanRefreshKey++),
+    );
 
     final screens = <Widget>[
       _buildAuthGatedTab(
@@ -265,6 +275,7 @@ class _ShellScreenState extends State<ShellScreen> {
         noChildView: noChildView,
         authenticatedChild: WeeklySummaryScreen(
           onFindIdea: () => _selectDestination(1),
+          refreshKey: _weeklyRefreshKey,
         ),
         signInTitle: 'Sign in for weekly summary',
         signInMessage: 'Weekly play progress is available when signed in.',

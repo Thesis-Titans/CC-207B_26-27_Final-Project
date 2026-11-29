@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -13,6 +14,7 @@ import 'package:littlesteps/screens/today/today_screen.dart';
 import 'package:littlesteps/services/api_client.dart';
 import 'package:littlesteps/services/catalog_service.dart';
 import 'package:littlesteps/services/plan_service.dart';
+import 'package:littlesteps/widgets/state_views.dart';
 
 // Test activity fixture under 10 minutes with no materials needed and indoor setting.
 const testActivityShortIndoor = Activity(
@@ -934,6 +936,113 @@ void main() {
 
         expect(find.text('Leaves and breeze walk'), findsOneWidget);
         expect(find.text('Finger puppets song'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'reloads quietly without loading skeleton when planRefreshKey increments',
+      (tester) async {
+        final childMaya = createTestChild(id: 'child-maya', nickname: 'Maya');
+        var planCalls = 0;
+        Completer<void>? secondCallGate;
+
+        final mockClient = MockClient((request) async {
+          if (request.url.path.contains('/plans')) {
+            planCalls++;
+            if (planCalls == 2 && secondCallGate != null) {
+              await secondCallGate.future;
+            }
+            final items = <Map<String, dynamic>>[
+              {
+                'id': 'p-1',
+                'childId': 'child-maya',
+                'activityId': testActivityShortIndoor.id,
+                'scheduledDate': '2026-11-24',
+                'status': 'planned',
+                'createdAt': '2026-11-24T00:00:00.000Z',
+                'updatedAt': '2026-11-24T00:00:00.000Z',
+              },
+              if (planCalls >= 2)
+                {
+                  'id': 'p-2',
+                  'childId': 'child-maya',
+                  'activityId': testActivityOutdoor.id,
+                  'scheduledDate': '2026-11-24',
+                  'status': 'planned',
+                  'createdAt': '2026-11-24T00:01:00.000Z',
+                  'updatedAt': '2026-11-24T00:01:00.000Z',
+                },
+            ];
+            return http.Response(jsonEncode(items), 200);
+          }
+          if (request.url.path.contains('/catalog/activities/')) {
+            final id = request.url.pathSegments.last;
+            if (id == testActivityShortIndoor.id) {
+              return http.Response(
+                jsonEncode(testActivityShortIndoor.toJson()),
+                200,
+              );
+            }
+            if (id == testActivityOutdoor.id) {
+              return http.Response(
+                jsonEncode(testActivityOutdoor.toJson()),
+                200,
+              );
+            }
+          }
+          if (request.url.path.contains('/catalog/activities')) {
+            return http.Response(
+              jsonEncode({
+                'items': [
+                  testActivityShortIndoor.toJson(),
+                  testActivityOutdoor.toJson(),
+                ],
+              }),
+              200,
+            );
+          }
+          return http.Response(jsonEncode({}), 200);
+        });
+
+        final apiClient = ApiClient(
+          baseUrl: 'http://test',
+          httpClient: mockClient,
+        );
+        final planService = PlanService(apiClient: apiClient);
+        final catalogService = CatalogService(apiClient: apiClient);
+
+        Widget buildScreen(int refreshKey) {
+          return buildTestApp(
+            TodayScreen(
+              planService: planService,
+              catalogService: catalogService,
+              activeChild: childMaya,
+              planRefreshKey: refreshKey,
+            ),
+          );
+        }
+
+        await tester.pumpWidget(buildScreen(0));
+        await tester.pumpAndSettle();
+
+        expect(planCalls, 1);
+        expect(find.text('Finger puppets song'), findsOneWidget);
+        expect(find.text('Leaves and breeze walk'), findsNothing);
+
+        secondCallGate = Completer<void>();
+        await tester.pumpWidget(buildScreen(1));
+        await tester.pump();
+        await tester.pump();
+
+        expect(planCalls, 2);
+        expect(find.byType(LoadingView), findsNothing);
+        expect(find.text('Finger puppets song'), findsOneWidget);
+
+        secondCallGate.complete();
+        await tester.pumpAndSettle();
+
+        expect(find.text('Finger puppets song'), findsOneWidget);
+        expect(find.text('Leaves and breeze walk'), findsOneWidget);
       },
     );
   });

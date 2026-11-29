@@ -37,6 +37,7 @@ class ExploreScreen extends StatefulWidget {
     this.catalogService,
     this.planService,
     this.onPlanAdded,
+    this.onPlansMayHaveChanged,
     this.initialSetting,
     this.settingTriggerKey = 0,
   });
@@ -49,6 +50,9 @@ class ExploreScreen extends StatefulWidget {
 
   /// Called when an item is added to today's plan.
   final ValueChanged<Activity>? onPlanAdded;
+
+  /// Called when a sub-route returns after potentially adding plans.
+  final VoidCallback? onPlansMayHaveChanged;
 
   /// Optional play-space filter (`indoor` or `outdoor`) applied when opening
   /// Explore from a contextual prompt such as Today's weather hint.
@@ -338,6 +342,13 @@ class _ExploreScreenState extends State<ExploreScreen> {
     );
   }
 
+  Future<void> _openIdeaHelper() async {
+    await Navigator.pushNamed(context, AppRoutes.aiSuggest);
+    if (mounted) {
+      widget.onPlansMayHaveChanged?.call();
+    }
+  }
+
   Widget _buildStorybooksSection(Child? activeChild) {
     return StorybooksSection(
       booksService: BooksService(apiClient: _catalogService.apiClient),
@@ -430,10 +441,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
                     ),
                     secondary: !_storybooksSelected
                         ? IdeaHelperEntryCard(
-                            onTap: () => Navigator.pushNamed(
-                              context,
-                              AppRoutes.aiSuggest,
-                            ),
+                            onTap: _openIdeaHelper,
                           )
                         : null,
                   ),
@@ -586,7 +594,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
       if (showInlineIdeaHelper && !_loading && _errorMessage == null) ...[
         const SizedBox(height: AppSpacing.space8),
         CompactIdeaHelperBar(
-          onTap: () => Navigator.pushNamed(context, AppRoutes.aiSuggest),
+          onTap: _openIdeaHelper,
         ),
       ],
       if (_loading) ...[
