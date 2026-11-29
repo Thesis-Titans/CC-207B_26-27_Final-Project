@@ -440,9 +440,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
                       ],
                     ),
                     secondary: !_storybooksSelected
-                        ? IdeaHelperEntryCard(
-                            onTap: _openIdeaHelper,
-                          )
+                        ? IdeaHelperEntryCard(onTap: _openIdeaHelper)
                         : null,
                   ),
                 ],
@@ -593,9 +591,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
         ),
       if (showInlineIdeaHelper && !_loading && _errorMessage == null) ...[
         const SizedBox(height: AppSpacing.space8),
-        CompactIdeaHelperBar(
-          onTap: _openIdeaHelper,
-        ),
+        CompactIdeaHelperBar(onTap: _openIdeaHelper),
       ],
       if (_loading) ...[
         const SizedBox(height: AppSpacing.space8),
