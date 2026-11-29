@@ -51,7 +51,7 @@ class ExploreScreen extends StatefulWidget {
   /// Called when an item is added to today's plan.
   final ValueChanged<Activity>? onPlanAdded;
 
-  /// Called when a sub-route returns after potentially adding plans.
+  /// Callback invoked when a sub-route returns after plans may have changed.
   final VoidCallback? onPlansMayHaveChanged;
 
   /// Optional play-space filter (`indoor` or `outdoor`) applied when opening

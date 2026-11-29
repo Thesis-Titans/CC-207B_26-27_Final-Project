@@ -67,7 +67,7 @@ class WeeklySummaryScreen extends StatefulWidget {
   /// Optional callback invoked when the caregiver taps "Find a 10-minute idea".
   final VoidCallback? onFindIdea;
 
-  /// Incremented by the app shell when the This week tab is opened, so the summary reloads.
+  /// Counter incremented by the app shell to reload the weekly summary.
   final int refreshKey;
 
   @override
