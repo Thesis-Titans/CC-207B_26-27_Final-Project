@@ -556,7 +556,9 @@ void main() {
       final socketClient = ApiClient(
         baseUrl: 'http://test',
         httpClient: MockClient((_) async {
-          throw const SocketException('OS Error: Connection refused, port = 5001');
+          throw const SocketException(
+            'OS Error: Connection refused, port = 5001',
+          );
         }),
       );
 
@@ -574,7 +576,10 @@ void main() {
       final htmlErrorClient = ApiClient(
         baseUrl: 'http://test',
         httpClient: MockClient((_) async {
-          return http.Response('<html><body>502 Bad Gateway</body></html>', 502);
+          return http.Response(
+            '<html><body>502 Bad Gateway</body></html>',
+            502,
+          );
         }),
       );
 

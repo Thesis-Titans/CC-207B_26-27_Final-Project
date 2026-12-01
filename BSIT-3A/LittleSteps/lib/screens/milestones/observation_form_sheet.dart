@@ -56,7 +56,7 @@ class ObservationFormSheet extends StatefulWidget {
 
 class _ObservationFormSheetState extends State<ObservationFormSheet> {
   static final RegExp _forbiddenChars = RegExp(
-    r'[\x00-\x1F\x7F]|\p{Cf}',
+    r'[^\P{Cc}\r\n\t]|\p{Cf}',
     unicode: true,
   );
 
@@ -206,8 +206,7 @@ class _ObservationFormSheetState extends State<ObservationFormSheet> {
             if (widget.isOffline || _saveOffline)
               OfflineStatusCard(
                 margin: const EdgeInsets.only(bottom: AppSpacing.space16),
-                message:
-                    "Your note wasn't saved. Keep this screen open and tap Retry when you're back online.",
+                message: "Your note wasn't saved. Keep this screen open and tap Retry when you're back online.",
                 onRetry: _saving
                     ? null
                     : (_saveOffline ? _submit : widget.onRetryOffline),

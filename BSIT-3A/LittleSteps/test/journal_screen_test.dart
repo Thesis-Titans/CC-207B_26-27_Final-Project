@@ -1,5 +1,10 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:littlesteps/models/auth_user.dart';
 import 'package:littlesteps/models/child.dart';
 import 'package:littlesteps/models/journal_entry.dart';
@@ -156,10 +161,7 @@ JournalEntry _entry({
 /// Signs in a caregiver, makes Mia the active child, and shows the
 /// journal tab using [service]. It does not wait for the notes to load,
 /// so a test can check the loading state first.
-Future<void> _pumpJournal(
-  WidgetTester tester,
-  _FakeJournalService service,
-) async {
+Future<void> _pumpJournal(WidgetTester tester, JournalService service) async {
   final sessionState = AuthSessionState(authService: _FakeAuthService());
   await sessionState.signIn(
     email: 'caregiver@example.com',
@@ -411,5 +413,48 @@ void main() {
     );
     expect(tester.takeException(), isNull);
     expect(find.text('Save note'), findsOneWidget);
+  });
+
+  testWidgets('recovers from offline failure when Try again is tapped', (
+    tester,
+  ) async {
+    var shouldFailNetwork = true;
+    final mockClient = MockClient((request) async {
+      if (shouldFailNetwork) {
+        throw const SocketException('Offline');
+      }
+      return http.Response(
+        jsonEncode([
+          {
+            'id': 'n-recovered',
+            'childId': 'child-1',
+            'entryDate': '2026-11-14',
+            'content': 'Recovered note after reconnect.',
+            'createdAt': '2026-11-14T10:00:00.000Z',
+            'updatedAt': '2026-11-14T10:00:00.000Z',
+          },
+        ]),
+        200,
+      );
+    });
+
+    final apiClient = ApiClient(baseUrl: 'http://test', httpClient: mockClient);
+    final service = JournalService(apiClient: apiClient);
+
+    await _pumpJournal(tester, service);
+    await tester.pumpAndSettle();
+
+    expect(apiClient.isOffline, isTrue);
+    expect(
+      find.text('Your notes will show when you reconnect.'),
+      findsOneWidget,
+    );
+
+    shouldFailNetwork = false;
+    await _tap(tester, find.text('Try again'));
+    await tester.pumpAndSettle();
+
+    expect(apiClient.isOffline, isFalse);
+    expect(find.text('Recovered note after reconnect.'), findsOneWidget);
   });
 }

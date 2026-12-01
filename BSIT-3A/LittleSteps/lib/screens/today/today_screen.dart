@@ -545,6 +545,7 @@ class _TodayScreenState extends State<TodayScreen> {
   Future<void> _undoComplete(PlanItem plan, Activity activity) async {
     final targetIndex = _plans.indexWhere((p) => p.id == plan.id);
     if (targetIndex == -1) return;
+    final previousPlan = _plans[targetIndex];
 
     final restoredPlan = PlanItem(
       id: plan.id,
@@ -575,7 +576,7 @@ class _TodayScreenState extends State<TodayScreen> {
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _plans[targetIndex] = plan;
+        _plans[targetIndex] = previousPlan;
       });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -706,8 +707,10 @@ class _TodayScreenState extends State<TodayScreen> {
   }
 
   Future<void> _retryLoad() async {
-    _isOffline = false;
-    _resolveApiClient().isOffline = false;
+    if (!widget.isOffline) {
+      _isOffline = false;
+      _resolveApiClient().isOffline = false;
+    }
     await _loadTodayPlan();
   }
 
@@ -827,9 +830,10 @@ class _TodayScreenState extends State<TodayScreen> {
     );
 
     return RefreshIndicator(
-      onRefresh: _loadTodayPlan,
+      onRefresh: _retryLoad,
       color: AppColors.forest,
       child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(AppSpacing.space16),
         children: [
           Column(

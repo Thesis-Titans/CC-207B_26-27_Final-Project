@@ -41,6 +41,9 @@ abstract class AuthService {
   Future<AuthUser> refreshToken(String refreshToken);
 
   /// Sends a password reset link to [email].
+  ///
+  /// Ignores unknown-email responses to avoid account enumeration, and throws
+  /// an [AuthException] on invalid addresses or network failures.
   Future<void> sendPasswordResetEmail(String email);
 
   /// Signs out the current caregiver.
@@ -133,7 +136,10 @@ class FirebaseAuthRestService implements AuthService {
           .post(
             uri,
             headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-            body: {'grant_type': 'refresh_token', 'refresh_token': refreshToken},
+            body: {
+              'grant_type': 'refresh_token',
+              'refresh_token': refreshToken,
+            },
           )
           .timeout(requestTimeout);
     } on TimeoutException {

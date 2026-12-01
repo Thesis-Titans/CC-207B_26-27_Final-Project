@@ -153,7 +153,10 @@ void main() {
       final client = MockClient((request) async {
         return http.Response(
           jsonEncode({
-            'error': {'message': 'WEAK_PASSWORD : Password should be at least 6 characters'},
+            'error': {
+              'message':
+                  'WEAK_PASSWORD : Password should be at least 6 characters',
+            },
           }),
           400,
         );
@@ -203,37 +206,45 @@ void main() {
       );
     });
 
-    test('sendPasswordResetEmail sends PASSWORD_RESET and ignores EMAIL_NOT_FOUND', () async {
-      String? capturedBody;
-      var callCount = 0;
+    test(
+      'sendPasswordResetEmail sends PASSWORD_RESET and ignores EMAIL_NOT_FOUND',
+      () async {
+        String? capturedBody;
+        var callCount = 0;
 
-      final client = MockClient((request) async {
-        callCount++;
-        capturedBody = request.body;
-        expect(request.url.toString(), contains('accounts:sendOobCode'));
-        if (callCount == 1) {
-          return http.Response(jsonEncode({'email': 'caregiver@example.com'}), 200);
-        }
-        return http.Response(
-          jsonEncode({'error': {'message': 'EMAIL_NOT_FOUND'}}),
-          400,
+        final client = MockClient((request) async {
+          callCount++;
+          capturedBody = request.body;
+          expect(request.url.toString(), contains('accounts:sendOobCode'));
+          if (callCount == 1) {
+            return http.Response(
+              jsonEncode({'email': 'caregiver@example.com'}),
+              200,
+            );
+          }
+          return http.Response(
+            jsonEncode({
+              'error': {'message': 'EMAIL_NOT_FOUND'},
+            }),
+            400,
+          );
+        });
+
+        final authService = FirebaseAuthRestService(
+          emulatorHost: 'localhost',
+          httpClient: client,
         );
-      });
 
-      final authService = FirebaseAuthRestService(
-        emulatorHost: 'localhost',
-        httpClient: client,
-      );
+        await authService.sendPasswordResetEmail(' caregiver@example.com ');
+        expect(jsonDecode(capturedBody!), {
+          'requestType': 'PASSWORD_RESET',
+          'email': 'caregiver@example.com',
+        });
 
-      await authService.sendPasswordResetEmail(' caregiver@example.com ');
-      expect(
-        jsonDecode(capturedBody!),
-        {'requestType': 'PASSWORD_RESET', 'email': 'caregiver@example.com'},
-      );
-
-      // Should complete without throwing when EMAIL_NOT_FOUND is returned.
-      await authService.sendPasswordResetEmail('missing@example.com');
-      expect(callCount, 2);
-    });
+        // Should complete without throwing when EMAIL_NOT_FOUND is returned.
+        await authService.sendPasswordResetEmail('missing@example.com');
+        expect(callCount, 2);
+      },
+    );
   });
 }

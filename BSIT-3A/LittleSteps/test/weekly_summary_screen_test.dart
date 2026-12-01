@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -369,6 +370,142 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('5'), findsOneWidget);
+    });
+
+    testWidgets('clears offline state and loads summary when Retry is tapped', (
+      tester,
+    ) async {
+      var shouldFailNetwork = true;
+      final childMaya = Child(
+        id: 'child-maya',
+        nickname: 'Maya',
+        ageBand: '12-23m',
+        createdAt: DateTime(2025, 1, 1),
+        updatedAt: DateTime(2025, 1, 1),
+      );
+
+      final mockClient = MockClient((request) async {
+        if (shouldFailNetwork) {
+          throw const SocketException('Offline');
+        }
+        if (request.url.path.contains('/summary/weekly')) {
+          return http.Response(
+            jsonEncode({
+              'id': '2026-W43',
+              'weekStartDate': '2026-10-19',
+              'weekEndDate': '2026-10-25',
+              'completedActivityCount': 3,
+              'observedMilestoneCount': 2,
+              'totalPlannedActivities': 4,
+              'domainDistribution': {'language': 3},
+              'topActivityIds': ['act-1'],
+              'reflectionPrompt': 'Maya enjoyed talking games.',
+              'generatedAt': '2026-10-25T18:00:00.000Z',
+            }),
+            200,
+          );
+        }
+        return http.Response(jsonEncode([]), 200);
+      });
+
+      final apiClient = ApiClient(
+        baseUrl: 'http://test',
+        httpClient: mockClient,
+      );
+      final sessionState = AuthSessionState(authService: _FakeAuthService());
+      sessionState.setActiveChild(childMaya);
+
+      await tester.pumpWidget(
+        AuthScope(
+          sessionState: sessionState,
+          apiClient: apiClient,
+          child: MaterialApp(
+            home: WeeklySummaryScreen(
+              summaryService: SummaryService(apiClient: apiClient),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(apiClient.isOffline, isTrue);
+      expect(find.byType(WeeklySummaryOfflineBanner), findsOneWidget);
+
+      shouldFailNetwork = false;
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+
+      expect(apiClient.isOffline, isFalse);
+      expect(find.byType(WeeklySummaryOfflineBanner), findsNothing);
+      expect(find.text('3'), findsOneWidget);
+    });
+
+    testWidgets('clears offline state and loads summary when Retry is tapped', (
+      tester,
+    ) async {
+      var shouldFailNetwork = true;
+      final childMaya = Child(
+        id: 'child-maya',
+        nickname: 'Maya',
+        ageBand: '12-23m',
+        createdAt: DateTime(2025, 1, 1),
+        updatedAt: DateTime(2025, 1, 1),
+      );
+
+      final mockClient = MockClient((request) async {
+        if (shouldFailNetwork) {
+          throw const SocketException('Offline');
+        }
+        if (request.url.path.contains('/summary/weekly')) {
+          return http.Response(
+            jsonEncode({
+              'id': '2026-W43',
+              'weekStartDate': '2026-10-19',
+              'weekEndDate': '2026-10-25',
+              'completedActivityCount': 3,
+              'observedMilestoneCount': 2,
+              'totalPlannedActivities': 4,
+              'domainDistribution': {'language': 3},
+              'topActivityIds': ['act-1'],
+              'reflectionPrompt': 'Maya enjoyed talking games.',
+              'generatedAt': '2026-10-25T18:00:00.000Z',
+            }),
+            200,
+          );
+        }
+        return http.Response(jsonEncode([]), 200);
+      });
+
+      final apiClient = ApiClient(
+        baseUrl: 'http://test',
+        httpClient: mockClient,
+      );
+      final sessionState = AuthSessionState(authService: _FakeAuthService());
+      sessionState.setActiveChild(childMaya);
+
+      await tester.pumpWidget(
+        AuthScope(
+          sessionState: sessionState,
+          apiClient: apiClient,
+          child: MaterialApp(
+            home: WeeklySummaryScreen(
+              summaryService: SummaryService(apiClient: apiClient),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(apiClient.isOffline, isTrue);
+      expect(find.byType(WeeklySummaryOfflineBanner), findsOneWidget);
+
+      shouldFailNetwork = false;
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+
+      expect(apiClient.isOffline, isFalse);
+      expect(find.byType(WeeklySummaryOfflineBanner), findsNothing);
+      expect(find.text('3'), findsOneWidget);
     });
   });
 }

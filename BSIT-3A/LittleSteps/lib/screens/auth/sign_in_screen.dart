@@ -252,8 +252,7 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
       setState(() {
         _busy = false;
         _sent = true;
-        _feedback =
-            'If an account matches that email, a password reset link has been sent.';
+        _feedback = 'If an account matches that email, a password reset link has been sent.';
       });
     } on AuthException catch (e) {
       if (!mounted) return;
@@ -267,8 +266,7 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
       setState(() {
         _busy = false;
         _sent = false;
-        _feedback =
-            'Could not send a reset email right now. Please check the address and try again.';
+        _feedback = 'Could not send a reset email right now. Please check the address and try again.';
       });
     }
   }
