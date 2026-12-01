@@ -345,6 +345,10 @@ class _TodayScreenState extends State<TodayScreen> {
     if (silent && widget.initialDate == null) {
       _currentDate = DateTime.now();
     }
+    if (silent && !widget.isOffline) {
+      _isOffline = false;
+      _resolveApiClient().isOffline = false;
+    }
 
     final keepVisible =
         silent &&
@@ -427,7 +431,7 @@ class _TodayScreenState extends State<TodayScreen> {
         if (_loadedWeatherCityKey == requestedWeatherKey) {
           _weatherHint = fetchedWeather;
         }
-        _isOffline = _isOffline || isClientOffline;
+        _isOffline = isClientOffline;
         _viewState = fetchedPlans.isEmpty
             ? TodayViewState.empty
             : TodayViewState.ready;
@@ -507,8 +511,8 @@ class _TodayScreenState extends State<TodayScreen> {
         status: PlanItem.statusCompleted,
       );
 
-      _announce('${activity.title} marked complete');
       if (!mounted) return;
+      _announce('${activity.title} marked complete');
 
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
       ScaffoldMessenger.of(context).showSnackBar(
@@ -566,9 +570,13 @@ class _TodayScreenState extends State<TodayScreen> {
         planId: plan.id,
         status: PlanItem.statusPlanned,
       );
+      if (!mounted) return;
       _announce('Completion undone for ${activity.title}');
     } catch (_) {
       if (!mounted) return;
+      setState(() {
+        _plans[targetIndex] = plan;
+      });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Could not undo completion. Please try again.'),
@@ -697,6 +705,12 @@ class _TodayScreenState extends State<TodayScreen> {
     );
   }
 
+  Future<void> _retryLoad() async {
+    _isOffline = false;
+    _resolveApiClient().isOffline = false;
+    await _loadTodayPlan();
+  }
+
   Widget _buildBody() {
     switch (_viewState) {
       case TodayViewState.loading:
@@ -704,7 +718,7 @@ class _TodayScreenState extends State<TodayScreen> {
       case TodayViewState.error:
         return ErrorView(
           message: _errorMessage ?? 'Something went wrong loading today plan.',
-          onRetry: _loadTodayPlan,
+          onRetry: _retryLoad,
         );
       case TodayViewState.empty:
       case TodayViewState.offline:

@@ -7,6 +7,7 @@ import '../../models/child.dart';
 import '../../models/plan.dart';
 import '../../models/recommendation.dart';
 import '../../models/weather.dart';
+import '../../routing/app_router.dart';
 import '../../services/ai_service.dart';
 import '../../services/api_client.dart';
 import '../../services/catalog_service.dart';
@@ -75,6 +76,7 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen> {
 
   bool _isLoading = false;
   bool _isAddingAll = false;
+  bool _sessionExpired = false;
   final Set<String> _addedActivityIds = {};
   RecommendationResponse? _response;
   String? _rateLimitMessage;
@@ -182,8 +184,11 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen> {
   }
 
   Future<void> _submitRequest() async {
+    if (_isLoading) return;
+    _resolveApiClient().isOffline = false;
     setState(() {
       _isLoading = true;
+      _sessionExpired = false;
       _rateLimitMessage = null;
       _fallbackNotice = null;
     });
@@ -222,6 +227,16 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen> {
         }
       });
       unawaited(_syncTodayPlannedIds());
+    } on AuthApiException catch (e) {
+      if (!mounted) return;
+      if (e.statusCode == 401) {
+        setState(() {
+          _isLoading = false;
+          _sessionExpired = true;
+        });
+      } else {
+        await _handleGenericFallback();
+      }
     } on ApiException catch (e) {
       if (!mounted) return;
       if (e.statusCode == 429 || e.code == 'RATE_LIMITED') {
@@ -444,6 +459,7 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen> {
   void _resetToForm() {
     setState(() {
       _response = null;
+      _sessionExpired = false;
       _rateLimitMessage = null;
       _fallbackNotice = null;
       _addedActivityIds.clear();
@@ -471,6 +487,15 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen> {
                 if (_isLoading)
                   const LoadingView(
                     message: 'Finding ideas… This usually takes a few seconds.',
+                  )
+                else if (_sessionExpired)
+                  EmptyStateView(
+                    title: 'Your session has ended',
+                    message: 'Please sign in again to get play ideas.',
+                    icon: Icons.lock_outline,
+                    actionLabel: 'Sign in',
+                    onAction: () =>
+                        Navigator.pushNamed(context, AppRoutes.signIn),
                   )
                 else if (response != null)
                   AiResultsSection(

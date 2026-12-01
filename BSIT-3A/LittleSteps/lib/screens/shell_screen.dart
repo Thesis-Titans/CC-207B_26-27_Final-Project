@@ -226,7 +226,12 @@ class _ShellScreenState extends State<ShellScreen> {
 
     final noChildView = NoChildrenView(
       caregiverName: formattedCaregiver,
-      onAddChild: () => Navigator.pushNamed(context, AppRoutes.childrenAdd),
+      onAddChild: () async {
+        await Navigator.pushNamed(context, AppRoutes.childrenAdd);
+        if (mounted) {
+          await _refreshChildren(force: true);
+        }
+      },
     );
 
     final exploreScreen = ExploreScreen(

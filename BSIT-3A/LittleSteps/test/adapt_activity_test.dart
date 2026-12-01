@@ -193,4 +193,56 @@ void main() {
       expect(find.text('Adapt activity'), findsNothing);
     },
   );
+
+  testWidgets(
+    'ActivityDetailScreen rejects missing material over 60 chars and surfaces 429 cooldown',
+    (tester) async {
+      final client = MockClient((request) async {
+        return http.Response(
+          jsonEncode({
+            'error': {'code': 'RATE_LIMITED', 'message': 'Too many requests'},
+          }),
+          429,
+        );
+      });
+      final aiService = AiService(
+        apiClient: ApiClient(baseUrl: 'http://test', httpClient: client),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: ActivityDetailScreen(
+            activity: _sampleActivity(),
+            startInAdaptMode: true,
+            aiService: aiService,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Missing a material'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField), 'a' * 61);
+      await tester.ensureVisible(find.text('Adjust activity'));
+      await tester.tap(find.text('Adjust activity'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Use 60 characters or fewer for the missing material.'),
+        findsOneWidget,
+      );
+
+      await tester.enterText(find.byType(TextField), 'plastic cups');
+      await tester.ensureVisible(find.text('Adjust activity'));
+      await tester.tap(find.text('Adjust activity'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          "Let's take a short break. Please wait a minute, then try again.",
+        ),
+        findsOneWidget,
+      );
+    },
+  );
 }

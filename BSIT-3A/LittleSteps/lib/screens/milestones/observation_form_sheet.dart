@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../models/milestone.dart';
+import '../../services/api_client.dart';
 import '../../theme/app_tokens.dart';
 import '../../widgets/state_views.dart';
 
@@ -16,6 +19,7 @@ class ObservationFormSheet extends StatefulWidget {
     required this.prompt,
     required this.childName,
     required this.childAgeMonths,
+    this.childId,
     this.initialObservation,
     this.isOffline = false,
     this.onRetryOffline,
@@ -31,6 +35,9 @@ class ObservationFormSheet extends StatefulWidget {
   /// Approximate age of the active child in months.
   final int childAgeMonths;
 
+  /// Active child identifier used when creating a new observation.
+  final String? childId;
+
   /// Existing saved observation when editing, if any.
   final MilestoneObservation? initialObservation;
 
@@ -41,16 +48,25 @@ class ObservationFormSheet extends StatefulWidget {
   final VoidCallback? onRetryOffline;
 
   /// Callback invoked with the saved [MilestoneObservation].
-  final ValueChanged<MilestoneObservation> onSave;
+  final FutureOr<void> Function(MilestoneObservation) onSave;
 
   @override
   State<ObservationFormSheet> createState() => _ObservationFormSheetState();
 }
 
 class _ObservationFormSheetState extends State<ObservationFormSheet> {
+  static final RegExp _forbiddenChars = RegExp(
+    r'[\x00-\x1F\x7F]|\p{Cf}',
+    unicode: true,
+  );
+
   late bool _isObserved;
   late DateTime _selectedDate;
   late TextEditingController _notesController;
+  bool _saving = false;
+  bool _saveOffline = false;
+  String? _saveError;
+  String? _notesError;
 
   @override
   void initState() {
@@ -79,31 +95,67 @@ class _ObservationFormSheetState extends State<ObservationFormSheet> {
       firstDate: DateTime(now.year - 3),
       lastDate: now,
     );
-    if (picked != null) {
+    if (picked != null && mounted) {
       setState(() => _selectedDate = picked);
     }
   }
 
-  void _submit() {
+  Future<void> _submit() async {
+    if (_saving) return;
+    final trimmedNotes = _notesController.text.trim();
+    if (_forbiddenChars.hasMatch(trimmedNotes)) {
+      setState(() {
+        _notesError = 'Remove hidden characters from the note';
+      });
+      return;
+    }
+
+    setState(() {
+      _saving = true;
+      _saveOffline = false;
+      _saveError = null;
+      _notesError = null;
+    });
+
     final dateStr = DateFormat('yyyy-MM-dd').format(_selectedDate);
     final obs = MilestoneObservation(
       id:
           widget.initialObservation?.id ??
           'obs-${DateTime.now().millisecondsSinceEpoch}',
-      childId: widget.initialObservation?.childId ?? 'child-maya',
+      childId: widget.initialObservation?.childId ?? widget.childId ?? '',
       milestoneId: widget.prompt.id,
       status: _isObserved
           ? MilestoneObservation.statusObserved
           : MilestoneObservation.statusNotYetObserved,
       observedDate: dateStr,
-      notes: _notesController.text.trim().isEmpty
-          ? null
-          : _notesController.text.trim(),
+      notes: trimmedNotes.isEmpty ? null : trimmedNotes,
       createdAt: widget.initialObservation?.createdAt ?? DateTime.now(),
       updatedAt: DateTime.now(),
     );
-    widget.onSave(obs);
-    Navigator.of(context).pop();
+
+    try {
+      await widget.onSave(obs);
+      if (!mounted) return;
+      Navigator.of(context).pop();
+    } on NoConnectionApiException {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _saveOffline = true;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _saveError = e.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _saveError = 'Could not save observation. Please try again.';
+      });
+    }
   }
 
   @override
@@ -151,11 +203,14 @@ class _ObservationFormSheetState extends State<ObservationFormSheet> {
               ),
             ),
             const SizedBox(height: AppSpacing.space12),
-            if (widget.isOffline)
+            if (widget.isOffline || _saveOffline)
               OfflineStatusCard(
                 margin: const EdgeInsets.only(bottom: AppSpacing.space16),
-                message: "Your note wasn't saved. Keep this screen open and tap Retry when you're back online.",
-                onRetry: widget.onRetryOffline,
+                message:
+                    "Your note wasn't saved. Keep this screen open and tap Retry when you're back online.",
+                onRetry: _saving
+                    ? null
+                    : (_saveOffline ? _submit : widget.onRetryOffline),
               ),
             Text(
               'Note what you saw',
@@ -184,16 +239,13 @@ class _ObservationFormSheetState extends State<ObservationFormSheet> {
               ),
               child: Row(
                 children: [
-                  Text(
-                    'For ${widget.childName} · ${widget.childAgeMonths} months',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w500,
+                  Expanded(
+                    child: Text(
+                      'For ${widget.childName} · ${widget.childAgeMonths} months',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
-                  ),
-                  const Spacer(),
-                  const Icon(
-                    Icons.arrow_drop_down,
-                    color: AppColors.textSecondary,
                   ),
                 ],
               ),
@@ -273,6 +325,7 @@ class _ObservationFormSheetState extends State<ObservationFormSheet> {
             const SizedBox(height: AppSpacing.space8),
             TextField(
               controller: _notesController,
+              enabled: !_saving,
               maxLength: 500,
               maxLines: 3,
               decoration: InputDecoration(
@@ -281,6 +334,7 @@ class _ObservationFormSheetState extends State<ObservationFormSheet> {
                 hintStyle: theme.textTheme.bodyMedium?.copyWith(
                   color: AppColors.textTertiary,
                 ),
+                errorText: _notesError,
                 filled: true,
                 fillColor: AppColors.surfaceCard,
                 border: OutlineInputBorder(
@@ -293,7 +347,9 @@ class _ObservationFormSheetState extends State<ObservationFormSheet> {
                 ),
                 counterText: '',
               ),
-              onChanged: (_) => setState(() {}),
+              onChanged: (_) => setState(() {
+                _notesError = null;
+              }),
             ),
             const SizedBox(height: AppSpacing.space4),
             Align(
@@ -305,12 +361,30 @@ class _ObservationFormSheetState extends State<ObservationFormSheet> {
                 ),
               ),
             ),
+            if (_saveError != null) ...[
+              const SizedBox(height: AppSpacing.space12),
+              Text(
+                _saveError!,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: AppColors.textError,
+                ),
+              ),
+            ],
             const SizedBox(height: AppSpacing.space16),
             SizedBox(
               height: AppSizes.touchTarget,
               child: FilledButton(
-                onPressed: _submit,
-                child: const Text('Save'),
+                onPressed: _saving ? null : _submit,
+                child: _saving
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.5,
+                          color: AppColors.surfaceCard,
+                        ),
+                      )
+                    : const Text('Save'),
               ),
             ),
             const SizedBox(height: AppSpacing.space8),
@@ -321,7 +395,7 @@ class _ObservationFormSheetState extends State<ObservationFormSheet> {
                   side: const BorderSide(color: AppColors.borderSubtle),
                   foregroundColor: AppColors.textPrimary,
                 ),
-                onPressed: () => Navigator.of(context).pop(),
+                onPressed: _saving ? null : () => Navigator.of(context).pop(),
                 child: const Text('Cancel'),
               ),
             ),

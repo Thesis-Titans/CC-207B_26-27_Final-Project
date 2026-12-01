@@ -291,6 +291,16 @@ class _WeeklySummaryScreenState extends State<WeeklySummaryScreen> {
 
   WeeklySummary? get _currentSummary => _summaries[_selectedWeekId];
 
+  Future<void> _retryLoad() async {
+    if (widget.summaries != null) {
+      setState(() => _currentState = WeeklySummaryViewState.ready);
+      return;
+    }
+    _resolveApiClient().isOffline = false;
+    setState(() => _currentState = WeeklySummaryViewState.loading);
+    await _loadWeeklySummary(_selectedWeekId.isEmpty ? null : _selectedWeekId);
+  }
+
   void _showWeekPicker() {
     showModalBottomSheet<void>(
       context: context,
@@ -340,15 +350,9 @@ class _WeeklySummaryScreenState extends State<WeeklySummaryScreen> {
           if (_currentState == WeeklySummaryViewState.loading)
             const WeeklySummaryLoadingView()
           else if (_currentState == WeeklySummaryViewState.error)
-            WeeklySummaryErrorCard(
-              onRetry: () =>
-                  setState(() => _currentState = WeeklySummaryViewState.ready),
-            )
+            WeeklySummaryErrorCard(onRetry: _retryLoad)
           else if (_currentState == WeeklySummaryViewState.offline) ...[
-            WeeklySummaryOfflineBanner(
-              onRetry: () =>
-                  setState(() => _currentState = WeeklySummaryViewState.ready),
-            ),
+            WeeklySummaryOfflineBanner(onRetry: _retryLoad),
             if (currentSummary != null && !currentSummary.isEmptyWeek)
               WeeklySummaryPopulatedView(
                 childName: _childName,

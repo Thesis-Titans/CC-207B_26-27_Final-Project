@@ -72,6 +72,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   void _announce(String message) => announceForAccessibility(context, message);
 
   Future<void> _submit() async {
+    if (_submitting) return;
     if (!_acceptedPrivacy) {
       const msg =
           'Please read and accept the privacy notice before creating an account.';
@@ -90,12 +91,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
     });
 
     final sessionState = AuthScope.of(context);
+    final apiClient = AuthScope.apiClientOf(context);
 
     try {
       await sessionState.createAccount(
         email: _emailController.text.trim(),
         password: _passwordController.text,
       );
+      apiClient.isOffline = false;
       if (!mounted) return;
       _announce('Account created successfully');
       Navigator.pushNamedAndRemoveUntil(

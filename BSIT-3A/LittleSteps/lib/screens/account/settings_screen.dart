@@ -198,8 +198,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _SettingsAction(
                   icon: Icons.person_add_alt_1_outlined,
                   title: 'Add a child',
-                  onTap: () =>
-                      Navigator.pushNamed(context, AppRoutes.childrenAdd),
+                  onTap: () async {
+                    await Navigator.pushNamed(context, AppRoutes.childrenAdd);
+                    if (!mounted) return;
+                    final service = _effectiveChildrenService;
+                    if (service != null) {
+                      await _loadChildren(service);
+                    }
+                  },
                 ),
               ],
             ),
@@ -292,6 +298,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
 
     setState(() => _isExporting = true);
+    service.apiClient.isOffline = false;
     try {
       final json = const JsonEncoder.withIndent('  ')
           .convert(await service.exportData());
@@ -333,6 +340,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
 
     setState(() => _deletingChildren.add(child.id));
+    service.apiClient.isOffline = false;
     try {
       await service.deleteChild(child.id);
       if (mounted) {
@@ -368,6 +376,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
 
     setState(() => _isDeletingAccount = true);
+    service.apiClient.isOffline = false;
     try {
       await service.deleteAccount();
       if (widget.onAccountDeleted != null) {

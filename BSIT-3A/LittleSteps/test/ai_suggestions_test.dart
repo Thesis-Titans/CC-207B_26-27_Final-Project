@@ -863,4 +863,39 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets('prompts to sign in when AI endpoint returns HTTP 401', (
+    tester,
+  ) async {
+    configureViewport(tester);
+
+    final client = MockClient((request) async {
+      if (request.url.path.contains('/api/v1/ai/recommendations')) {
+        return http.Response(
+          jsonEncode({
+            'error': {'code': 'UNAUTHENTICATED', 'message': 'Expired token'},
+          }),
+          401,
+        );
+      }
+      return http.Response(jsonEncode({}), 200);
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AiSuggestionsScreen(
+          apiClient: ApiClient(baseUrl: 'http://test', httpClient: client),
+          initialChild: testChild,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Find play ideas'));
+    await tester.tap(find.text('Find play ideas'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Your session has ended'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Sign in'), findsOneWidget);
+  });
 }

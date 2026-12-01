@@ -96,6 +96,9 @@ class _JournalScreenState extends State<JournalScreen> {
   void _reload() {
     final childId = _loadedChildId;
     if (childId != null) {
+      final apiClient =
+          widget.journalService?.apiClient ?? AuthScope.apiClientOf(context);
+      apiClient.isOffline = false;
       _load(childId);
     }
   }

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -146,6 +147,93 @@ void main() {
 
       expect(user.id, 'new-user-456');
       expect(user.email, 'newcaregiver@example.com');
+    });
+
+    test('maps WEAK_PASSWORD to readable message', () async {
+      final client = MockClient((request) async {
+        return http.Response(
+          jsonEncode({
+            'error': {'message': 'WEAK_PASSWORD : Password should be at least 6 characters'},
+          }),
+          400,
+        );
+      });
+
+      final authService = FirebaseAuthRestService(
+        emulatorHost: 'localhost',
+        httpClient: client,
+      );
+
+      expect(
+        () => authService.signUpWithEmailAndPassword(
+          email: 'newcaregiver@example.com',
+          password: 'short',
+        ),
+        throwsA(
+          isA<AuthException>()
+              .having((e) => e.code, 'code', 'auth/weak-password')
+              .having(
+                (e) => e.message,
+                'message',
+                'Please choose a stronger password (at least 8 characters).',
+              ),
+        ),
+      );
+    });
+
+    test('refreshToken maps network error to AuthException', () async {
+      final client = MockClient((request) async {
+        throw const SocketException('Offline');
+      });
+
+      final authService = FirebaseAuthRestService(
+        emulatorHost: 'localhost',
+        httpClient: client,
+      );
+
+      expect(
+        () => authService.refreshToken('refresh-token'),
+        throwsA(
+          isA<AuthException>().having(
+            (e) => e.code,
+            'code',
+            'auth/network-request-failed',
+          ),
+        ),
+      );
+    });
+
+    test('sendPasswordResetEmail sends PASSWORD_RESET and ignores EMAIL_NOT_FOUND', () async {
+      String? capturedBody;
+      var callCount = 0;
+
+      final client = MockClient((request) async {
+        callCount++;
+        capturedBody = request.body;
+        expect(request.url.toString(), contains('accounts:sendOobCode'));
+        if (callCount == 1) {
+          return http.Response(jsonEncode({'email': 'caregiver@example.com'}), 200);
+        }
+        return http.Response(
+          jsonEncode({'error': {'message': 'EMAIL_NOT_FOUND'}}),
+          400,
+        );
+      });
+
+      final authService = FirebaseAuthRestService(
+        emulatorHost: 'localhost',
+        httpClient: client,
+      );
+
+      await authService.sendPasswordResetEmail(' caregiver@example.com ');
+      expect(
+        jsonDecode(capturedBody!),
+        {'requestType': 'PASSWORD_RESET', 'email': 'caregiver@example.com'},
+      );
+
+      // Should complete without throwing when EMAIL_NOT_FOUND is returned.
+      await authService.sendPasswordResetEmail('missing@example.com');
+      expect(callCount, 2);
     });
   });
 }

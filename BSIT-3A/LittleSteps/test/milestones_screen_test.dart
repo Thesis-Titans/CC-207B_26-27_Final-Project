@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:littlesteps/models/milestone.dart';
 import 'package:littlesteps/screens/milestones/milestones_screen.dart';
+import 'package:littlesteps/screens/milestones/observation_form_sheet.dart';
+import 'package:littlesteps/services/api_client.dart';
 
 import 'fixtures/sample_milestone_prompts.dart';
 
@@ -133,5 +135,70 @@ void main() {
         }
       }
     });
+
+    testWidgets(
+      'ObservationFormSheet stays open and preserves notes when save fails',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ObservationFormSheet(
+                prompt: sampleMilestonePrompts.first,
+                childId: 'child-1',
+                childName: 'Maya',
+                childAgeMonths: 14,
+                onSave: (_) async {
+                  throw NoConnectionApiException();
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.enterText(find.byType(TextField), 'Shared cups cleanly');
+        await tester.ensureVisible(find.widgetWithText(FilledButton, 'Save'));
+        await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Note what you saw'), findsOneWidget);
+        expect(find.text('Shared cups cleanly'), findsOneWidget);
+        expect(find.textContaining("Your note wasn't saved"), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'ObservationFormSheet rejects invisible control characters in notes',
+      (tester) async {
+        var saveCalled = false;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ObservationFormSheet(
+                prompt: sampleMilestonePrompts.first,
+                childId: 'child-1',
+                childName: 'Maya',
+                childAgeMonths: 14,
+                onSave: (_) async {
+                  saveCalled = true;
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.enterText(find.byType(TextField), 'Note\u200Bhidden');
+        await tester.ensureVisible(find.widgetWithText(FilledButton, 'Save'));
+        await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+        await tester.pumpAndSettle();
+
+        expect(saveCalled, isFalse);
+        expect(
+          find.text('Remove hidden characters from the note'),
+          findsOneWidget,
+        );
+      },
+    );
   });
 }

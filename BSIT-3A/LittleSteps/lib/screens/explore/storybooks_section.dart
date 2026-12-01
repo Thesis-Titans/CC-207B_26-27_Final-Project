@@ -168,10 +168,15 @@ class _StorybooksSectionState extends State<StorybooksSection> {
     super.dispose();
   }
 
-  Future<void> _loadRhymes() async {
+  Future<void> _loadRhymes({bool clearOffline = false}) async {
     final canFetch =
         widget.catalogService != null || AuthScope.maybeOf(context) != null;
     if (!canFetch) return;
+
+    final service = _resolveCatalogService();
+    if (clearOffline) {
+      service.apiClient.isOffline = false;
+    }
 
     setState(() {
       _isLoadingRhymes = true;
@@ -179,7 +184,7 @@ class _StorybooksSectionState extends State<StorybooksSection> {
     });
 
     try {
-      final fetched = await _resolveCatalogService().getRhymes();
+      final fetched = await service.getRhymes();
       if (!mounted) return;
       setState(() {
         _rhymes = fetched;
@@ -196,7 +201,7 @@ class _StorybooksSectionState extends State<StorybooksSection> {
     }
   }
 
-  Future<void> _loadOpenLibraryBooks() async {
+  Future<void> _loadOpenLibraryBooks({bool clearOffline = false}) async {
     setState(() {
       _isLoadingBooks = true;
       _booksError = null;
@@ -204,6 +209,9 @@ class _StorybooksSectionState extends State<StorybooksSection> {
 
     try {
       final service = _resolveBooksService();
+      if (clearOffline) {
+        service.apiClient.isOffline = false;
+      }
       final results = _searchQuery.trim().isNotEmpty
           ? await service.searchBooks(_searchQuery.trim(), limit: _searchLimit)
           : await service.fetchBooks(
@@ -230,7 +238,7 @@ class _StorybooksSectionState extends State<StorybooksSection> {
     }
   }
 
-  Future<void> _loadSavedBooks() async {
+  Future<void> _loadSavedBooks({bool clearOffline = false}) async {
     final childId = widget.activeChild?.id;
     final session = AuthScope.maybeOf(context);
     final canFetchSaved =
@@ -254,6 +262,9 @@ class _StorybooksSectionState extends State<StorybooksSection> {
 
     try {
       final service = _resolveBooksService();
+      if (clearOffline) {
+        service.apiClient.isOffline = false;
+      }
       final saved = await service.fetchSavedBooks(childId);
       if (!mounted) return;
       setState(() {
@@ -276,6 +287,7 @@ class _StorybooksSectionState extends State<StorybooksSection> {
   bool _isBookSaved(String bookId) => _savedBooks.any((b) => b.id == bookId);
 
   Future<void> _handleToggleSave(BookItem book) async {
+    if (_pendingSaves.contains(book.id)) return;
     final childId = widget.activeChild?.id;
     if (childId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -290,6 +302,7 @@ class _StorybooksSectionState extends State<StorybooksSection> {
     setState(() => _pendingSaves.add(book.id));
 
     final service = _resolveBooksService();
+    service.apiClient.isOffline = false;
     try {
       if (isCurrentlySaved) {
         await service.removeBookFromShelf(childId, book.id);
@@ -496,7 +509,10 @@ class _StorybooksSectionState extends State<StorybooksSection> {
     }
 
     if (_rhymesError != null && _rhymes.isEmpty) {
-      return ErrorView(message: _rhymesError!, onRetry: _loadRhymes);
+      return ErrorView(
+        message: _rhymesError!,
+        onRetry: () => _loadRhymes(clearOffline: true),
+      );
     }
 
     if (_rhymes.isEmpty) {
@@ -549,7 +565,7 @@ class _StorybooksSectionState extends State<StorybooksSection> {
               setState(() => _selectedSubject = subject);
               _loadOpenLibraryBooks();
             },
-            onRetry: _loadOpenLibraryBooks,
+            onRetry: () => _loadOpenLibraryBooks(clearOffline: true),
             onShowPictureBooks: () {
               setState(() {
                 _searchController.clear();
@@ -573,7 +589,7 @@ class _StorybooksSectionState extends State<StorybooksSection> {
             visibleCount: _visibleSavedCount,
             isBookSaved: _isBookSaved,
             pendingSaveIds: _pendingSaves,
-            onRetry: _loadSavedBooks,
+            onRetry: () => _loadSavedBooks(clearOffline: true),
             onSearchBooks: () =>
                 widget.onShelfSelected?.call(BookshelfShelf.openLibrary),
             onToggleSave: _handleToggleSave,

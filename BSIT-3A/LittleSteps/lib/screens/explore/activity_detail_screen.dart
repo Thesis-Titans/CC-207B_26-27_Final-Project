@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../models/activity.dart';
 import '../../models/recommendation.dart';
 import '../../services/ai_service.dart';
+import '../../services/api_client.dart';
 import '../../theme/app_tokens.dart';
 import '../../utils/domain_labels.dart';
 import '../../widgets/auth_scope.dart';
@@ -97,6 +98,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
   }
 
   Future<void> _requestAdaptation() async {
+    if (_isAdapting) return;
     final service = _effectiveAiService;
     if (service == null) {
       setState(() {
@@ -113,7 +115,15 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
       });
       return;
     }
+    if (_selectedAdjustment == ActivityAdjustments.missingMaterial &&
+        missing.length > 60) {
+      setState(() {
+        _adaptError = 'Use 60 characters or fewer for the missing material.';
+      });
+      return;
+    }
 
+    service.apiClient.isOffline = false;
     setState(() {
       _isAdapting = true;
       _adaptError = null;
@@ -133,6 +143,20 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
       setState(() {
         _adaptedResponse = result;
         _isAdapting = false;
+      });
+    } on NoConnectionApiException {
+      if (!mounted) return;
+      setState(() {
+        _isAdapting = false;
+        _adaptError = "You're offline. Reconnect to adapt this activity.";
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isAdapting = false;
+        _adaptError = (e.statusCode == 429 || e.code == 'RATE_LIMITED')
+            ? "Let's take a short break. Please wait a minute, then try again."
+            : 'Could not adjust this activity right now. Please try again.';
       });
     } catch (_) {
       if (!mounted) return;

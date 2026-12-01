@@ -123,6 +123,11 @@ class AuthSessionState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Sends a password reset link to [email].
+  Future<void> sendPasswordResetEmail(String email) {
+    return authService.sendPasswordResetEmail(email);
+  }
+
   /// Signs out the caregiver and clears all cached child data.
   Future<void> signOut() async {
     try {

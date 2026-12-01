@@ -172,6 +172,7 @@ class _MilestonesScreenState extends State<MilestonesScreen> {
   }
 
   void _retryLoad() {
+    _resolveApiClient().isOffline = false;
     setState(() => _currentState = MilestonesViewState.ready);
     if (_prompts.isEmpty) {
       _loadCatalogPrompts();
@@ -231,8 +232,9 @@ class _MilestonesScreenState extends State<MilestonesScreen> {
     final childId = _childId;
     if (childId == null) return;
 
+    final service = _resolveMilestonesService();
+    service.apiClient.isOffline = false;
     try {
-      final service = _resolveMilestonesService();
       if (previous != null &&
           previous.id.isNotEmpty &&
           !previous.id.startsWith('obs-local')) {
@@ -258,20 +260,18 @@ class _MilestonesScreenState extends State<MilestonesScreen> {
         }
       }
     } catch (_) {
-      if (!mounted) return;
-      // Restore the prior local state when persistence fails.
-      setState(() {
-        if (previous != null) {
-          _observations[observation.milestoneId] = previous;
-        } else {
-          _observations.remove(observation.milestoneId);
-        }
-      });
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(
-          content: Text('Could not save observation. Please try again.'),
-        ),
-      );
+      if (mounted) {
+        // Restore the prior local state when persistence fails.
+        setState(() {
+          if (previous != null) {
+            _observations[observation.milestoneId] = previous;
+          } else {
+            _observations.remove(observation.milestoneId);
+          }
+        });
+      }
+      // Let the sheet handle and surface the failure while preserving input.
+      rethrow;
     }
   }
 
@@ -287,12 +287,12 @@ class _MilestonesScreenState extends State<MilestonesScreen> {
       ),
       builder: (_) => ObservationFormSheet(
         prompt: prompt,
+        childId: _childId,
         childName: _childName,
         childAgeMonths: _childAgeMonths,
         initialObservation: _observations[prompt.id],
         isOffline: _currentState == MilestonesViewState.offline,
-        onRetryOffline: () =>
-            setState(() => _currentState = MilestonesViewState.ready),
+        onRetryOffline: _retryLoad,
         onSave: _saveObservation,
       ),
     );

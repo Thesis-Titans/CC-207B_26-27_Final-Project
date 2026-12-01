@@ -257,18 +257,18 @@ class ApiClient {
       throw TimeoutApiException(
         message: e.message ?? 'The request timed out. Please try again.',
       );
-    } on SocketException catch (e) {
+    } on SocketException {
       isOffline = true;
       if (cache.isCacheablePath(path) && cache.has(cacheKey)) {
         return cache.get(cacheKey);
       }
-      throw NoConnectionApiException(message: e.message);
-    } on http.ClientException catch (e) {
+      throw NoConnectionApiException();
+    } on http.ClientException {
       isOffline = true;
       if (cache.isCacheablePath(path) && cache.has(cacheKey)) {
         return cache.get(cacheKey);
       }
-      throw NoConnectionApiException(message: e.message);
+      throw NoConnectionApiException();
     }
   }
 
@@ -401,7 +401,9 @@ class ApiClient {
             const [];
       }
     } catch (_) {
-      if (response.body.isNotEmpty) message = response.body;
+      message = response.statusCode >= 500
+          ? 'The service is temporarily unavailable. Please try again.'
+          : 'An unexpected error occurred. Please try again.';
     }
 
     if (response.statusCode == 401 || response.statusCode == 403) {

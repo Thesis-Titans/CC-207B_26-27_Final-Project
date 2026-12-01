@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../../models/age_band.dart';
@@ -168,11 +169,14 @@ class _AddChildScreenState extends State<AddChildScreen> {
         // Make the newly created profile the active child.
         session.setActiveChild(child);
       } else {
+        final ageUnchanged = _useAgeBand
+            ? (editing.birthMonthYear == null && ageBand == editing.ageBand)
+            : _birthDateUnchanged;
         child = await childrenService.updateChild(
           id: editing.id,
           nickname: nickname,
-          ageBand: ageBand,
-          birthMonthYear: birthMonthYear,
+          ageBand: ageUnchanged ? null : ageBand,
+          birthMonthYear: ageUnchanged ? null : birthMonthYear,
         );
         // Keep the shell header chip synced if the active child was edited.
         if (session.activeChild?.id == child.id) {
@@ -205,7 +209,7 @@ class _AddChildScreenState extends State<AddChildScreen> {
         return;
       }
       setState(() {
-        _offline = true;
+        _errorMessage = "We couldn't save this profile. Please try again.";
       });
     } finally {
       if (mounted) {
@@ -220,6 +224,13 @@ class _AddChildScreenState extends State<AddChildScreen> {
   String get _birthMonthYear {
     final month = _birthMonth!.toString().padLeft(2, '0');
     return '$_birthYear-$month';
+  }
+
+  bool get _birthDateUnchanged {
+    final stored = widget.child?.birthMonthYear;
+    if (!_isEditing || _useAgeBand || stored == null) return false;
+    if (_birthYear == null || _birthMonth == null) return false;
+    return _birthMonthYear == stored;
   }
 
   // Derives the matching AgeBand for the selected birth year and month.
@@ -240,6 +251,9 @@ class _AddChildScreenState extends State<AddChildScreen> {
   String? _validateBirthYear(int? year) {
     if (year == null) {
       return 'Choose a year';
+    }
+    if (_birthDateUnchanged) {
+      return null;
     }
     final month = _birthMonth;
     if (month == null) {
@@ -281,6 +295,8 @@ class _AddChildScreenState extends State<AddChildScreen> {
                   controller: _nicknameController,
                   textInputAction: TextInputAction.done,
                   textCapitalization: TextCapitalization.words,
+                  maxLength: maxNicknameLength,
+                  maxLengthEnforcement: MaxLengthEnforcement.none,
                   decoration: InputDecoration(
                     labelText: 'Nickname',
                     errorText: _fieldErrors['nickname'],

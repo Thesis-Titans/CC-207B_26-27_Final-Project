@@ -60,6 +60,16 @@ class FakeAuthService implements AuthService {
   }
 
   @override
+  Future<void> sendPasswordResetEmail(String email) async {
+    if (shouldFail) {
+      throw const AuthException(
+        code: 'auth/network-request-failed',
+        message: "We couldn't reach the sign-in service. Check your connection and try again.",
+      );
+    }
+  }
+
+  @override
   Future<void> signOut() async {
     loggedInUser = null;
   }
@@ -426,6 +436,37 @@ void main() {
 
         expect(find.text('Create an account'), findsOneWidget);
         expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'SignInScreen Forgot password dialog validates email and sends reset link',
+      (tester) async {
+        await tester.pumpWidget(
+          createTestApp(
+            sessionState: sessionState,
+            home: const SignInScreen(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Email'),
+          'maya@example.com',
+        );
+        await tester.tap(find.text('Forgot password?'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Reset password'), findsOneWidget);
+        await tester.tap(find.text('Send reset link'));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text(
+            'If an account matches that email, a password reset link has been sent.',
+          ),
+          findsOneWidget,
+        );
       },
     );
   });
