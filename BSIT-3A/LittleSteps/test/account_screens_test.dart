@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:littlesteps/models/child.dart';
+import 'package:littlesteps/routing/app_router.dart';
 import 'package:littlesteps/screens/account/account_info_screen.dart';
 import 'package:littlesteps/screens/account/settings_screen.dart';
 import 'package:littlesteps/screens/shell_screen.dart';
@@ -272,17 +275,113 @@ void main() {
     expect(deletedChildId, 'c1');
     expect(find.text('No children added yet'), findsOneWidget);
   });
+
+  testWidgets(
+    'SettingsScreen resets offline state, deduplicates data export, and reloads children after Add a child',
+    (tester) async {
+      final apiClient = ApiClient(baseUrl: 'http://test')..isOffline = true;
+      final exportGate = Completer<void>();
+      final accountService = _FakeAccountService(
+        apiClient: apiClient,
+        exportGate: exportGate,
+        failExport: true,
+      );
+      final childrenService = _FakeChildrenService(
+        apiClient: apiClient,
+        childrenToReturn: [
+          Child(
+            id: 'c-new',
+            nickname: 'Leo',
+            ageBand: '6-11m',
+            createdAt: DateTime.utc(2026),
+            updatedAt: DateTime.utc(2026),
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          routes: {
+            AppRoutes.childrenAdd: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Done adding'),
+              ),
+            ),
+          },
+          home: SettingsScreen(
+            email: 'ana@example.com',
+            accountService: accountService,
+            childrenService: childrenService,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Download my data'));
+      await tester.pump();
+      await tester.tap(find.text('Download my data'));
+      await tester.pump();
+
+      expect(apiClient.isOffline, isFalse);
+      expect(accountService.exportCalls, 1);
+
+      exportGate.complete();
+      await tester.pumpAndSettle();
+      expect(
+        find.text('We could not prepare your data. Try again in a moment.'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Add a child'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Done adding'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Delete Leo’s records'), findsOneWidget);
+    },
+  );
 }
 
 class _FakeAccountService extends AccountService {
-  _FakeAccountService() : super(apiClient: ApiClient(baseUrl: 'http://test'));
+  _FakeAccountService({
+    ApiClient? apiClient,
+    this.exportGate,
+    this.failExport = false,
+  }) : super(apiClient: apiClient ?? ApiClient(baseUrl: 'http://test'));
+
+  final Completer<void>? exportGate;
+  final bool failExport;
+  int exportCalls = 0;
+
+  @override
+  Future<Map<String, dynamic>> exportData() async {
+    exportCalls++;
+    if (exportGate != null) {
+      await exportGate!.future;
+    }
+    if (failExport) {
+      throw ApiException(
+        statusCode: 500,
+        code: 'SERVER_ERROR',
+        message: 'Oops',
+      );
+    }
+    return {'children': []};
+  }
 
   @override
   Future<void> deleteAccount() async {}
 }
 
 class _FakeChildrenService extends ChildrenService {
-  _FakeChildrenService() : super(apiClient: ApiClient(baseUrl: 'http://test'));
+  _FakeChildrenService({ApiClient? apiClient, this.childrenToReturn = const []})
+    : super(apiClient: apiClient ?? ApiClient(baseUrl: 'http://test'));
+
+  final List<Child> childrenToReturn;
+
+  @override
+  Future<List<Child>> getChildren() async => childrenToReturn;
 
   @override
   Future<void> deleteChild(String id) async {}

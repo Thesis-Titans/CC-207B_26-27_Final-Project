@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -147,6 +148,100 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(patchBody, {'nickname': 'Ate'});
+    },
+  );
+
+  testWidgets('ChildProfileScreen clears offline flag and loads on Retry', (
+    tester,
+  ) async {
+    var shouldFailNetwork = true;
+    final apiClient = ApiClient(
+      baseUrl: 'http://test',
+      httpClient: MockClient((request) async {
+        if (shouldFailNetwork) {
+          throw const SocketException('Offline');
+        }
+        return http.Response(
+          jsonEncode([
+            {
+              'id': 'c1',
+              'nickname': 'Maya',
+              'ageBand': '12-23m',
+              'createdAt': '2026-01-01T00:00:00.000Z',
+              'updatedAt': '2026-01-01T00:00:00.000Z',
+            },
+          ]),
+          200,
+        );
+      }),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: ChildProfileScreen(
+          childrenService: ChildrenService(apiClient: apiClient),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(apiClient.isOffline, isTrue);
+    expect(find.text('Try again'), findsOneWidget);
+
+    shouldFailNetwork = false;
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+
+    expect(apiClient.isOffline, isFalse);
+    expect(find.text('Maya'), findsOneWidget);
+  });
+
+  testWidgets(
+    'AddChildScreen shows calm error message on unexpected non-network failure',
+    (tester) async {
+      final apiClient = ApiClient(
+        baseUrl: 'http://test',
+        httpClient: MockClient((request) async {
+          throw StateError('Unexpected client failure');
+        }),
+      );
+      final session = AuthSessionState(authService: _StubAuthService());
+
+      await tester.pumpWidget(
+        AuthScope(
+          sessionState: session,
+          apiClient: apiClient,
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: AddChildScreen(
+              childrenService: ChildrenService(apiClient: apiClient),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Nickname'),
+        'Maya',
+      );
+      await tester.tap(find.byType(Switch));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Age band'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('12-23 months').last);
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.widgetWithText(FilledButton, 'Save'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text("We couldn't save this profile. Please try again."),
+        findsOneWidget,
+      );
+      expect(find.text('Save children while online'), findsNothing);
     },
   );
 }

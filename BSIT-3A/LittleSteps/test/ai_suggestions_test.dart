@@ -898,4 +898,81 @@ void main() {
     expect(find.text('Your session has ended'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, 'Sign in'), findsOneWidget);
   });
+
+  testWidgets(
+    'ignores duplicate taps on Find play ideas and Add to plan while requests are pending',
+    (tester) async {
+      configureViewport(tester);
+
+      final aiGate = Completer<void>();
+      final planGate = Completer<void>();
+      var aiCalls = 0;
+      var planPostCalls = 0;
+
+      final client = MockClient((request) async {
+        if (request.url.path.contains('/api/v1/ai/recommendations')) {
+          aiCalls++;
+          await aiGate.future;
+          return http.Response(jsonEncode(sampleAiSuccessResponse), 200);
+        }
+        if (request.url.path.contains('/plans') && request.method == 'POST') {
+          planPostCalls++;
+          await planGate.future;
+          return http.Response(
+            jsonEncode({
+              'id': 'plan-1',
+              'childId': testChild.id,
+              'activityId': 'act-cups-tower',
+              'scheduledDate': '2026-11-24',
+              'status': 'planned',
+              'createdAt': '2026-11-24T00:00:00Z',
+              'updatedAt': '2026-11-24T00:00:00Z',
+            }),
+            201,
+          );
+        }
+        if (request.url.path.contains('/plans') && request.method == 'GET') {
+          return http.Response(jsonEncode([]), 200);
+        }
+        return http.Response(jsonEncode({}), 200);
+      });
+
+      final apiClient = ApiClient(baseUrl: 'http://test', httpClient: client);
+      apiClient.isOffline = true;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AiSuggestionsScreen(
+            apiClient: apiClient,
+            initialChild: testChild,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Find play ideas'));
+      await tester.tap(find.text('Find play ideas'));
+      await tester.pump();
+      expect(aiCalls, 1);
+
+      aiGate.complete();
+      await tester.pumpAndSettle();
+
+      final addBtn = find.text("Add to today's plan").first;
+      await tester.ensureVisible(addBtn);
+      await tester.tap(addBtn);
+      await tester.pump();
+      await tester.tap(addBtn);
+      await tester.pump();
+      expect(planPostCalls, 1);
+
+      planGate.complete();
+      await tester.pumpAndSettle();
+      expect(apiClient.isOffline, isFalse);
+      expect(
+        find.text('Added "Build a Cup Tower" to today\'s plan'),
+        findsOneWidget,
+      );
+    },
+  );
 }

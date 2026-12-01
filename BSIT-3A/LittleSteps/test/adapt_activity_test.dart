@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -241,6 +243,75 @@ void main() {
         find.text(
           "Let's take a short break. Please wait a minute, then try again.",
         ),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'ActivityDetailScreen ignores duplicate submits and surfaces offline and 401 errors',
+    (tester) async {
+      final gate = Completer<void>();
+      var postCount = 0;
+      var mode = 'slow';
+
+      final client = MockClient((request) async {
+        postCount++;
+        if (mode == 'slow') {
+          await gate.future;
+          return http.Response(
+            jsonEncode({
+              'error': {'code': 'UNAUTHENTICATED', 'message': 'Token expired'},
+            }),
+            401,
+          );
+        }
+        if (mode == 'offline') {
+          throw const SocketException('Offline');
+        }
+        return http.Response(
+          jsonEncode({
+            'error': {'code': 'UNAUTHENTICATED', 'message': 'Expired'},
+          }),
+          401,
+        );
+      });
+      final aiService = AiService(
+        apiClient: ApiClient(baseUrl: 'http://test', httpClient: client),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: ActivityDetailScreen(
+            activity: _sampleActivity(),
+            startInAdaptMode: true,
+            aiService: aiService,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Adjust activity'));
+      await tester.tap(find.text('Adjust activity'));
+      await tester.pump();
+      await tester.tap(find.text('Adapting…'));
+      await tester.pump();
+      expect(postCount, 1);
+
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Please sign in again to adjust this activity.'),
+        findsOneWidget,
+      );
+
+      mode = 'offline';
+      await tester.ensureVisible(find.text('Adjust activity'));
+      await tester.tap(find.text('Adjust activity'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text("You're offline. Reconnect to adapt this activity."),
         findsOneWidget,
       );
     },

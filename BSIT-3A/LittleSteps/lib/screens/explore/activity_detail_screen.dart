@@ -150,6 +150,12 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
         _isAdapting = false;
         _adaptError = "You're offline. Reconnect to adapt this activity.";
       });
+    } on AuthApiException {
+      if (!mounted) return;
+      setState(() {
+        _isAdapting = false;
+        _adaptError = 'Please sign in again to adjust this activity.';
+      });
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() {

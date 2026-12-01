@@ -141,6 +141,7 @@ class _TodayScreenState extends State<TodayScreen> {
   bool _initialLoadStarted = false;
   String? _loadedChildId;
   String? _loadedWeatherCityKey;
+  final Set<String> _pendingPlanIds = <String>{};
 
   Child? get _resolvedChild =>
       widget.activeChild ?? AuthScope.maybeOf(context)?.activeChild;
@@ -459,7 +460,7 @@ class _TodayScreenState extends State<TodayScreen> {
       });
       _announce(_errorMessage ?? 'An error occurred loading today plan');
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || targetChildId != _loadedChildId) return;
       if (keepVisible) return;
       setState(() {
         _viewState = _isOffline ? TodayViewState.offline : TodayViewState.error;
@@ -471,6 +472,7 @@ class _TodayScreenState extends State<TodayScreen> {
   }
 
   Future<void> _markComplete(PlanItem plan, Activity activity) async {
+    if (_pendingPlanIds.contains(plan.id)) return;
     if (_isOffline || _resolveApiClient().isOffline) {
       _announce("This activity wasn't marked complete");
       ScaffoldMessenger.of(context).showSnackBar(
@@ -500,6 +502,7 @@ class _TodayScreenState extends State<TodayScreen> {
       updatedAt: DateTime.now(),
     );
 
+    _pendingPlanIds.add(plan.id);
     setState(() {
       _plans[previousIndex] = updatedPlan;
     });
@@ -528,9 +531,12 @@ class _TodayScreenState extends State<TodayScreen> {
       );
     } catch (_) {
       if (!mounted) return;
-      setState(() {
-        _plans[previousIndex] = plan;
-      });
+      final rollbackIndex = _plans.indexWhere((p) => p.id == plan.id);
+      if (rollbackIndex != -1) {
+        setState(() {
+          _plans[rollbackIndex] = plan;
+        });
+      }
       _announce("This activity wasn't marked complete");
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -539,10 +545,13 @@ class _TodayScreenState extends State<TodayScreen> {
           backgroundColor: AppColors.error,
         ),
       );
+    } finally {
+      _pendingPlanIds.remove(plan.id);
     }
   }
 
   Future<void> _undoComplete(PlanItem plan, Activity activity) async {
+    if (_pendingPlanIds.contains(plan.id)) return;
     final targetIndex = _plans.indexWhere((p) => p.id == plan.id);
     if (targetIndex == -1) return;
     final previousPlan = _plans[targetIndex];
@@ -561,6 +570,7 @@ class _TodayScreenState extends State<TodayScreen> {
       updatedAt: DateTime.now(),
     );
 
+    _pendingPlanIds.add(plan.id);
     setState(() {
       _plans[targetIndex] = restoredPlan;
     });
@@ -575,15 +585,20 @@ class _TodayScreenState extends State<TodayScreen> {
       _announce('Completion undone for ${activity.title}');
     } catch (_) {
       if (!mounted) return;
-      setState(() {
-        _plans[targetIndex] = previousPlan;
-      });
+      final rollbackIndex = _plans.indexWhere((p) => p.id == plan.id);
+      if (rollbackIndex != -1) {
+        setState(() {
+          _plans[rollbackIndex] = previousPlan;
+        });
+      }
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Could not undo completion. Please try again.'),
           duration: AppMotion.snackbarDefault,
         ),
       );
+    } finally {
+      _pendingPlanIds.remove(plan.id);
     }
   }
 

@@ -78,6 +78,7 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen> {
   bool _isAddingAll = false;
   bool _sessionExpired = false;
   final Set<String> _addedActivityIds = {};
+  final Set<String> _addingActivityIds = {};
   RecommendationResponse? _response;
   String? _rateLimitMessage;
   String? _fallbackNotice;
@@ -382,10 +383,17 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen> {
   Future<void> _addToPlan(Recommendation item) async {
     final childId = _effectiveChild?.id ?? widget.initialChild?.id;
     final planActivityId = _planActivityId(item);
-    if (childId == null || _addedActivityIds.contains(planActivityId)) return;
+    if (childId == null ||
+        _addedActivityIds.contains(planActivityId) ||
+        _addingActivityIds.contains(planActivityId)) {
+      return;
+    }
 
+    _addingActivityIds.add(planActivityId);
+    final service = _resolvePlanService();
+    service.apiClient.isOffline = false;
     try {
-      await _resolvePlanService().addActivityToPlan(
+      await service.addActivityToPlan(
         childId: childId,
         activityId: planActivityId,
         scheduledDate: todayIsoDate(),
@@ -408,6 +416,8 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen> {
           duration: AppMotion.snackbarDefault,
         ),
       );
+    } finally {
+      _addingActivityIds.remove(planActivityId);
     }
   }
 
@@ -422,6 +432,7 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen> {
     setState(() => _isAddingAll = true);
     final today = todayIsoDate();
     final service = _resolvePlanService();
+    service.apiClient.isOffline = false;
     var addedCount = 0;
     Object? lastError;
 

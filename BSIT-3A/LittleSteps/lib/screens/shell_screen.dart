@@ -474,6 +474,13 @@ class _ShellScreenState extends State<ShellScreen> {
           }
           widget.onChildSelected?.call(child);
         },
+        onAddChild: () async {
+          Navigator.pop(sheetContext);
+          await Navigator.pushNamed(context, AppRoutes.childrenAdd);
+          if (mounted && isAuthenticated) {
+            await _refreshChildren(force: true);
+          }
+        },
         onSignOut: () async {
           // Close the modal bottom sheet before clearing session routes.
           Navigator.pop(sheetContext);

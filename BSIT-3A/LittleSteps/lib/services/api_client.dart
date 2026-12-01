@@ -118,6 +118,7 @@ class ApiClient {
 
   String? _authToken;
   bool _isOffline = false;
+  Future<String?>? _refreshInFlight;
 
   /// Notifier that alerts UI listeners when [isOffline] changes.
   final ValueNotifier<bool> isOfflineNotifier = ValueNotifier<bool>(false);
@@ -206,7 +207,7 @@ class ApiClient {
     var response = await sendRequest(_headers());
 
     if (response.statusCode == 401 && isProtectedPath(path)) {
-      final newToken = await onRefreshToken?.call();
+      final newToken = await _refreshTokenOnce();
       if (newToken != null && newToken.isNotEmpty) {
         setAuthToken(newToken);
         response = await sendRequest(_headers());
@@ -217,6 +218,26 @@ class ApiClient {
     }
 
     return response;
+  }
+
+  Future<String?> _refreshTokenOnce() {
+    final existing = _refreshInFlight;
+    if (existing != null) {
+      return existing;
+    }
+    final refreshCallback = onRefreshToken;
+    if (refreshCallback == null) {
+      return Future<String?>.value(null);
+    }
+    final future = () async {
+      try {
+        return await refreshCallback();
+      } finally {
+        _refreshInFlight = null;
+      }
+    }();
+    _refreshInFlight = future;
+    return future;
   }
 
   /// Sends a GET request to [path] and returns cached data when offline.
@@ -375,7 +396,15 @@ class ApiClient {
   dynamic _handleResponse(http.Response response) {
     if (response.statusCode >= 200 && response.statusCode < 300) {
       if (response.body.isEmpty) return null;
-      return jsonDecode(response.body);
+      try {
+        return jsonDecode(response.body);
+      } on FormatException {
+        throw ServerApiException(
+          statusCode: response.statusCode,
+          code: 'INVALID_RESPONSE',
+          message: 'We received an unexpected response. Please try again.',
+        );
+      }
     }
 
     String code = 'UNKNOWN_ERROR';

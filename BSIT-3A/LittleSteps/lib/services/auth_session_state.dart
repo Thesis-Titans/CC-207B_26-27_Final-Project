@@ -23,6 +23,7 @@ class AuthSessionState extends ChangeNotifier {
   Child? _activeChild;
   String? _unsavedDraft;
   WeatherLocation? _weatherLocation = WeatherLocation.iloiloCity;
+  Future<String?>? _refreshInFlight;
 
   /// Currently signed-in caregiver user, or `null` if unauthenticated.
   AuthUser? get currentUser => _currentUser;
@@ -94,9 +95,20 @@ class AuthSessionState extends ChangeNotifier {
   }
 
   /// Refreshes the active ID token using the saved refresh token.
-  Future<String?> refreshToken() async {
+  Future<String?> refreshToken() {
+    final existing = _refreshInFlight;
+    if (existing != null) {
+      return existing;
+    }
+    final future = _performRefreshToken();
+    _refreshInFlight = future;
+    return future;
+  }
+
+  Future<String?> _performRefreshToken() async {
     final token = _currentUser?.refreshToken;
     if (token == null || token.isEmpty) {
+      _refreshInFlight = null;
       return null;
     }
 
@@ -111,6 +123,8 @@ class AuthSessionState extends ChangeNotifier {
       return _currentUser?.idToken;
     } catch (_) {
       return null;
+    } finally {
+      _refreshInFlight = null;
     }
   }
 

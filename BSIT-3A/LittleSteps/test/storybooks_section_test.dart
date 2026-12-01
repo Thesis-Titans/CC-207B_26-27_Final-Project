@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -193,6 +195,156 @@ void main() {
       await tester.pumpAndSettle();
       expect(planRequests, hasLength(1));
       expect(planRequests.single['activityId'], 'story-ol52987w');
+      semantics.dispose();
+    },
+  );
+
+  testWidgets(
+    'StorybooksSection deduplicates rapid Save/Play idea taps and recovers from offline Retry',
+    (tester) async {
+      var failBooks = true;
+      var saveCalls = 0;
+      var playIdeaCalls = 0;
+      final saveGate = Completer<void>();
+      final playIdeaGate = Completer<void>();
+
+      final apiClient = ApiClient(
+        baseUrl: 'http://test',
+        httpClient: MockClient((request) async {
+          final path = request.url.path;
+          if (request.method == 'GET' && path == '/api/v1/catalog/activities') {
+            return http.Response(jsonEncode({'items': []}), 200);
+          }
+          if (request.method == 'GET' && path == '/api/v1/catalog/books') {
+            if (failBooks) {
+              throw const SocketException('Offline');
+            }
+            return http.Response(
+              jsonEncode({
+                'books': [
+                  {
+                    'id': 'OL52987W',
+                    'title': 'The Very Hungry Caterpillar',
+                    'authors': ['Eric Carle'],
+                    'subjects': ['Picture books'],
+                  },
+                ],
+              }),
+              200,
+            );
+          }
+          if (request.method == 'GET' &&
+              path == '/api/v1/children/child-c1/books') {
+            return http.Response(
+              jsonEncode({'books': [], 'totalCount': 0}),
+              200,
+            );
+          }
+          if (request.method == 'POST' &&
+              path == '/api/v1/children/child-c1/books') {
+            saveCalls++;
+            await saveGate.future;
+            final now = '2026-11-24T00:00:00.000Z';
+            return http.Response(
+              jsonEncode({
+                'id': 'OL52987W',
+                'title': 'The Very Hungry Caterpillar',
+                'authors': ['Eric Carle'],
+                'subjects': ['Picture books'],
+                'childId': 'child-c1',
+                'createdAt': now,
+                'updatedAt': now,
+              }),
+              201,
+            );
+          }
+          if (request.method == 'POST' && path == '/api/v1/ai/story-activity') {
+            playIdeaCalls++;
+            await playIdeaGate.future;
+            return http.Response(
+              jsonEncode({
+                'suggestion': {
+                  'title': 'Butterfly Story Play',
+                  'domain': 'language',
+                  'instructions': 'Act out the caterpillar hatching.',
+                  'safetyNotice': 'Stay close.',
+                },
+                'provenance': {'badge': 'Suggested by AI'},
+              }),
+              200,
+            );
+          }
+          return http.Response(jsonEncode([]), 200);
+        }),
+      );
+
+      final session = AuthSessionState(authService: _TestAuthService());
+      await session.signIn(email: 'caregiver@example.com', password: 'test');
+      session.setActiveChild(
+        Child(
+          id: 'child-c1',
+          nickname: 'Maya',
+          ageBand: '12-23m',
+          createdAt: DateTime.utc(2026, 1),
+          updatedAt: DateTime.utc(2026, 1),
+        ),
+      );
+
+      tester.view.physicalSize = const Size(800, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AuthScope(
+            sessionState: session,
+            apiClient: apiClient,
+            child: Scaffold(
+              body: ExploreScreen(
+                catalogService: CatalogService(apiClient: apiClient),
+                planService: PlanService(apiClient: apiClient),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Storybooks'));
+      await tester.pumpAndSettle();
+      expect(find.text('Try again'), findsOneWidget);
+
+      failBooks = false;
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(apiClient.isOffline, isFalse);
+      expect(find.text('The Very Hungry Caterpillar'), findsWidgets);
+
+      final semantics = tester.ensureSemantics();
+      final saveLabel = find.bySemanticsLabel(
+        'Save "The Very Hungry Caterpillar" to bookshelf',
+      );
+      await tester.tap(saveLabel);
+      await tester.pump();
+      await tester.tap(saveLabel);
+      await tester.pump();
+      expect(saveCalls, 1);
+
+      saveGate.complete();
+      await tester.pumpAndSettle();
+      expect(saveCalls, 1);
+
+      final playButton = find.text('Get a play idea');
+      await tester.ensureVisible(playButton);
+      await tester.pumpAndSettle();
+      await tester.tap(playButton);
+      await tester.pump();
+      expect(playIdeaCalls, 1);
+
+      playIdeaGate.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Butterfly Story Play'), findsOneWidget);
       semantics.dispose();
     },
   );

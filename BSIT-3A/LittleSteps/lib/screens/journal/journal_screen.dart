@@ -72,7 +72,16 @@ class _JournalScreenState extends State<JournalScreen> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final childId = AuthScope.of(context).activeChild?.id;
-    if (childId != null && childId != _loadedChildId) {
+    if (childId == null) {
+      if (_loadedChildId != null || _entriesFuture != null) {
+        _loadedChildId = null;
+        _entriesFuture = null;
+        _searchController.clear();
+        _filterDate = null;
+      }
+      return;
+    }
+    if (childId != _loadedChildId) {
       // Clear active filters when switching to a different child so previous
       // criteria do not hide the newly selected child's notes.
       if (_loadedChildId != null) {
@@ -118,15 +127,18 @@ class _JournalScreenState extends State<JournalScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final childName = AuthScope.of(context).activeChild?.nickname;
+    final activeChild = AuthScope.of(context).activeChild;
+    final childName = activeChild?.nickname;
 
     return Scaffold(
       backgroundColor: AppColors.surfaceCanvas,
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _openNewNote,
-        icon: const Icon(Icons.add),
-        label: const Text('New note'),
-      ),
+      floatingActionButton: activeChild == null
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: _openNewNote,
+              icon: const Icon(Icons.add),
+              label: const Text('New note'),
+            ),
       body: ListView(
         // Leave bottom clearance so the extended FAB does not cover the last card.
         padding: const EdgeInsets.fromLTRB(
@@ -143,48 +155,56 @@ class _JournalScreenState extends State<JournalScreen> {
                 : 'Your private notes about $childName.',
           ),
           const SizedBox(height: AppSpacing.space16),
-          _buildFilters(),
-          const SizedBox(height: AppSpacing.space16),
-          FutureBuilder<List<JournalEntry>>(
-            future: _entriesFuture,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState != ConnectionState.done) {
-                return const LoadingView(message: 'Loading notes...');
-              }
-              if (snapshot.hasError) {
-                return _buildError(snapshot.error);
-              }
-              final entries = snapshot.data ?? const <JournalEntry>[];
-              if (entries.isEmpty) {
-                return const EmptyStateView(
-                  title: 'No notes yet',
-                  message:
-                      'Write down a moment you noticed. '
-                      'Only you can see your notes.',
-                  icon: Icons.edit_note,
+          if (activeChild == null)
+            const EmptyStateView(
+              title: 'No child profile selected',
+              message: 'Add or choose a child profile before writing private journal notes.',
+              icon: Icons.child_care_outlined,
+            )
+          else ...[
+            _buildFilters(),
+            const SizedBox(height: AppSpacing.space16),
+            FutureBuilder<List<JournalEntry>>(
+              future: _entriesFuture,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState != ConnectionState.done) {
+                  return const LoadingView(message: 'Loading notes...');
+                }
+                if (snapshot.hasError) {
+                  return _buildError(snapshot.error);
+                }
+                final entries = snapshot.data ?? const <JournalEntry>[];
+                if (entries.isEmpty) {
+                  return const EmptyStateView(
+                    title: 'No notes yet',
+                    message:
+                        'Write down a moment you noticed. '
+                        'Only you can see your notes.',
+                    icon: Icons.edit_note,
+                  );
+                }
+                final shown = _filtered(entries);
+                if (shown.isEmpty) {
+                  return const EmptyStateView(
+                    title: 'No notes match your search',
+                    message:
+                        'Try a different word or date, '
+                        'or clear the filters to see all notes.',
+                    icon: Icons.search_off,
+                  );
+                }
+                return Column(
+                  children: [
+                    for (final entry in shown)
+                      JournalEntryCard(
+                        entry: entry,
+                        onTap: () => _openNote(entry),
+                      ),
+                  ],
                 );
-              }
-              final shown = _filtered(entries);
-              if (shown.isEmpty) {
-                return const EmptyStateView(
-                  title: 'No notes match your search',
-                  message:
-                      'Try a different word or date, '
-                      'or clear the filters to see all notes.',
-                  icon: Icons.search_off,
-                );
-              }
-              return Column(
-                children: [
-                  for (final entry in shown)
-                    JournalEntryCard(
-                      entry: entry,
-                      onTap: () => _openNote(entry),
-                    ),
-                ],
-              );
-            },
-          ),
+              },
+            ),
+          ],
         ],
       ),
     );

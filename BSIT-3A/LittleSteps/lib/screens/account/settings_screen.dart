@@ -55,6 +55,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _isExporting = false;
   final Set<String> _deletingChildren = {};
   bool _isDeletingAccount = false;
+  bool _isSigningOut = false;
   late final List<Child> _children = List.of(widget.children);
   bool _loadedRemoteChildren = false;
   WeatherLocation? _localWeatherLocation = WeatherLocation.iloiloCity;
@@ -81,14 +82,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   VoidCallback? get _effectiveSignOut {
-    if (widget.onSignOut != null) return widget.onSignOut;
+    if (widget.onSignOut != null) {
+      return () {
+        if (_isSigningOut) return;
+        _isSigningOut = true;
+        try {
+          widget.onSignOut!();
+        } finally {
+          _isSigningOut = false;
+        }
+      };
+    }
     final session = AuthScope.maybeOf(context);
     if (session != null && session.isAuthenticated) {
       return () async {
-        await session.signOut();
-        if (mounted) {
-          Navigator.of(context)
-              .pushNamedAndRemoveUntil(AppRoutes.signIn, (_) => false);
+        if (_isSigningOut) return;
+        setState(() => _isSigningOut = true);
+        try {
+          await session.signOut();
+          if (mounted) {
+            Navigator.of(context)
+                .pushNamedAndRemoveUntil(AppRoutes.signIn, (_) => false);
+          }
+        } finally {
+          if (mounted) {
+            setState(() => _isSigningOut = false);
+          }
         }
       };
     }
@@ -166,6 +185,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   icon: Icons.logout,
                   title: 'Sign out',
                   subtitle: 'Sign out when you are done on a shared phone.',
+                  isLoading: _isSigningOut,
                   onTap: signOutAction ?? _showSignInUnavailable,
                 ),
               ],
@@ -291,6 +311,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _downloadData() async {
+    if (_isExporting) return;
     final service = _effectiveAccountService;
     if (service == null) {
       _showSignInUnavailable();
@@ -324,6 +345,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _confirmDeleteChild(Child child) async {
+    if (_deletingChildren.contains(child.id)) return;
     final confirmed = await _confirmDeletion(
       title: 'Delete ${child.nickname}’s records?',
       message:
@@ -331,7 +353,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           'observations, journal entries and weekly summaries.',
       confirmLabel: 'Delete records',
     );
-    if (!confirmed || !mounted) return;
+    if (!confirmed || !mounted || _deletingChildren.contains(child.id)) return;
 
     final service = _effectiveChildrenService;
     if (service == null) {
@@ -360,6 +382,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _confirmDeleteAccount() async {
+    if (_isDeletingAccount) return;
     final confirmed = await _confirmDeletion(
       title: 'Delete your account?',
       message:
@@ -367,7 +390,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           'observations, journal entries and weekly summaries.',
       confirmLabel: 'Delete account',
     );
-    if (!confirmed || !mounted) return;
+    if (!confirmed || !mounted || _isDeletingAccount) return;
 
     final service = _effectiveAccountService;
     if (service == null) {

@@ -38,6 +38,9 @@ class _FakeJournalService extends JournalService {
   /// When set, saving a note throws this instead of saving it.
   Object? saveError;
 
+  /// When set, deleting a note throws this instead of removing it.
+  Object? deleteError;
+
   /// Whether [deleteJournalEntry] was called, so a test can check that
   /// Cancel keeps the note and Delete removes it.
   bool deleted = false;
@@ -91,6 +94,7 @@ class _FakeJournalService extends JournalService {
     required String childId,
     required String entryId,
   }) async {
+    if (deleteError != null) throw deleteError!;
     deleted = true;
     entries.removeWhere((entry) => entry.id == entryId);
   }
@@ -457,4 +461,70 @@ void main() {
     expect(apiClient.isOffline, isFalse);
     expect(find.text('Recovered note after reconnect.'), findsOneWidget);
   });
+
+  testWidgets(
+    'JournalScreen shows empty child prompt when activeChild is null',
+    (tester) async {
+      final sessionState = AuthSessionState(authService: _FakeAuthService());
+      await sessionState.signIn(
+        email: 'caregiver@example.com',
+        password: 'password123',
+      );
+      final apiClient = ApiClient(baseUrl: 'http://test');
+
+      await tester.pumpWidget(
+        AuthScope(
+          sessionState: sessionState,
+          apiClient: apiClient,
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: Scaffold(
+              body: JournalScreen(
+                journalService: _FakeJournalService(entries: [cupsNote]),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('No child profile selected'), findsOneWidget);
+      expect(find.text('Loading notes...'), findsNothing);
+      expect(find.text('New note'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'JournalNoteScreen shows calm fallback errors and preserves draft on unexpected save or delete failures',
+    (tester) async {
+      final service = _FakeJournalService(entries: [cupsNote])
+        ..saveError = StateError('Unexpected save failure')
+        ..deleteError = StateError('Unexpected delete failure');
+
+      await _pumpJournal(tester, service);
+      await tester.pumpAndSettle();
+
+      await _tap(tester, find.text('Mia stacked four cups.'));
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'What did you notice?'),
+        'Kept edited draft.',
+      );
+      await _tap(tester, find.text('Save note'));
+
+      expect(
+        find.text("We couldn't save your note. Please try again."),
+        findsOneWidget,
+      );
+      expect(find.text('Kept edited draft.'), findsOneWidget);
+
+      await _tap(tester, find.byTooltip('Delete note'));
+      await _tap(tester, find.text('Delete'));
+
+      expect(
+        find.text("We couldn't delete this note. Please try again."),
+        findsOneWidget,
+      );
+      expect(find.text('Edit note'), findsOneWidget);
+    },
+  );
 }

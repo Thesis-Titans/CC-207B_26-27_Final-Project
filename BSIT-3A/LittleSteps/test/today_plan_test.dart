@@ -1178,5 +1178,62 @@ void main() {
       expect(find.byType(OfflineBanner), findsNothing);
       expect(find.text('Finger puppets song'), findsOneWidget);
     });
+
+    testWidgets(
+      'ignores rapid duplicate Mark complete taps while PATCH is in flight',
+      (tester) async {
+        final patchGate = Completer<void>();
+        var patchCalls = 0;
+        final initialPlan = createTestPlan(
+          id: 'plan-dup-1',
+          activityId: testActivityShortIndoor.id,
+        );
+
+        final mockClient = MockClient((request) async {
+          if (request.method == 'PATCH' &&
+              request.url.path.contains('/plans/')) {
+            patchCalls++;
+            await patchGate.future;
+            return http.Response(
+              jsonEncode({...initialPlan.toJson(), 'status': 'completed'}),
+              200,
+            );
+          }
+          return http.Response(jsonEncode({}), 200);
+        });
+
+        await tester.pumpWidget(
+          buildTestApp(
+            TodayScreen(
+              initialState: TodayViewState.ready,
+              initialPlans: [initialPlan],
+              initialActivities: {
+                testActivityShortIndoor.id: testActivityShortIndoor,
+              },
+              activeChild: createTestChild(id: 'child-123'),
+              planService: PlanService(
+                apiClient: ApiClient(
+                  baseUrl: 'http://test',
+                  httpClient: mockClient,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Mark complete'));
+        await tester.pump();
+
+        // Simulate rapid duplicate activation before the first request finishes.
+        await tester.tap(find.byTooltip('Completed today'));
+        await tester.pump();
+        expect(patchCalls, 1);
+
+        patchGate.complete();
+        await tester.pumpAndSettle();
+        expect(patchCalls, 1);
+      },
+    );
   });
 }

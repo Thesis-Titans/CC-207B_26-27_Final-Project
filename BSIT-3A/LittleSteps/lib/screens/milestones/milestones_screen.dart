@@ -260,7 +260,7 @@ class _MilestonesScreenState extends State<MilestonesScreen> {
         }
       }
     } catch (_) {
-      if (mounted) {
+      if (mounted && childId == _lastChildId) {
         // Restore the prior local state when persistence fails.
         setState(() {
           if (previous != null) {

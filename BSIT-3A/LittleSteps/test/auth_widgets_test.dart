@@ -17,8 +17,10 @@ class FakeAuthService implements AuthService {
   bool shouldFail = false;
   AuthUser? loggedInUser;
   int signInCalls = 0;
+  int signUpCalls = 0;
   int resetCalls = 0;
   Completer<void>? signInGate;
+  Completer<void>? signUpGate;
 
   @override
   Future<AuthUser> signInWithEmailAndPassword({
@@ -50,6 +52,10 @@ class FakeAuthService implements AuthService {
     required String email,
     required String password,
   }) async {
+    signUpCalls++;
+    if (signUpGate != null) {
+      await signUpGate!.future;
+    }
     return AuthUser(
       id: 'registered-123',
       email: email,
@@ -546,6 +552,54 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('Send reset link'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'RegisterScreen ignores duplicate submits while account creation is in flight',
+      (tester) async {
+        final gate = Completer<void>();
+        fakeAuthService.signUpGate = gate;
+
+        await tester.pumpWidget(
+          createTestApp(
+            sessionState: sessionState,
+            home: const RegisterScreen(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Email'),
+          'caregiver@example.com',
+        );
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Password'),
+          'securepassword123',
+        );
+
+        final checkbox = find.byType(Checkbox);
+        await tester.ensureVisible(checkbox);
+        await tester.tap(checkbox);
+        await tester.pumpAndSettle();
+
+        final createButton = find.widgetWithText(
+          FilledButton,
+          'Create account',
+        );
+        await tester.ensureVisible(createButton);
+        await tester.tap(createButton);
+        await tester.pump();
+
+        // Trigger keyboard submit while the first request is still pending.
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pump();
+
+        expect(fakeAuthService.signUpCalls, 1);
+
+        gate.complete();
+        await tester.pumpAndSettle();
+        expect(sessionState.isAuthenticated, isTrue);
       },
     );
   });

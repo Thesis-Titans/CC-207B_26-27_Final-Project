@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:littlesteps/models/auth_user.dart';
 import 'package:littlesteps/models/child.dart';
@@ -8,6 +10,8 @@ class MockAuthService implements AuthService {
   AuthUser? mockUser;
   bool signedOut = false;
   String? lastRefreshedToken;
+  int refreshCalls = 0;
+  Completer<AuthUser>? refreshGate;
 
   @override
   Future<AuthUser> signInWithEmailAndPassword({
@@ -38,7 +42,11 @@ class MockAuthService implements AuthService {
 
   @override
   Future<AuthUser> refreshToken(String refreshToken) async {
+    refreshCalls++;
     lastRefreshedToken = refreshToken;
+    if (refreshGate != null) {
+      return refreshGate!.future;
+    }
     return const AuthUser(
       id: 'u1',
       email: 'caregiver@example.com',
@@ -147,6 +155,31 @@ void main() {
       expect(newToken, 'refreshed-id-token');
       expect(sessionState.idToken, 'refreshed-id-token');
       expect(authService.lastRefreshedToken, 'refresh123');
+    });
+
+    test('deduplicates concurrent refreshToken calls', () async {
+      await sessionState.signIn(
+        email: 'caregiver@example.com',
+        password: 'pass',
+      );
+      final gate = Completer<AuthUser>();
+      authService.refreshGate = gate;
+
+      final first = sessionState.refreshToken();
+      final second = sessionState.refreshToken();
+      expect(authService.refreshCalls, 1);
+
+      gate.complete(
+        const AuthUser(
+          id: 'u1',
+          email: 'caregiver@example.com',
+          idToken: 'deduped-token',
+          refreshToken: 'new-refresh',
+        ),
+      );
+      final results = await Future.wait([first, second]);
+      expect(results, ['deduped-token', 'deduped-token']);
+      expect(authService.refreshCalls, 1);
     });
   });
 }
