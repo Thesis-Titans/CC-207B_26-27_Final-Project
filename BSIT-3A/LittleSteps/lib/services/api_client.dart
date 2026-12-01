@@ -229,13 +229,9 @@ class ApiClient {
     if (refreshCallback == null) {
       return Future<String?>.value(null);
     }
-    final future = () async {
-      try {
-        return await refreshCallback();
-      } finally {
-        _refreshInFlight = null;
-      }
-    }();
+    final future = refreshCallback().whenComplete(() {
+      _refreshInFlight = null;
+    });
     _refreshInFlight = future;
     return future;
   }

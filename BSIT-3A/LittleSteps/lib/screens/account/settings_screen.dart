@@ -82,17 +82,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   VoidCallback? get _effectiveSignOut {
-    if (widget.onSignOut != null) {
-      return () {
-        if (_isSigningOut) return;
-        _isSigningOut = true;
-        try {
-          widget.onSignOut!();
-        } finally {
-          _isSigningOut = false;
-        }
-      };
-    }
+    if (widget.onSignOut != null) return widget.onSignOut;
     final session = AuthScope.maybeOf(context);
     if (session != null && session.isAuthenticated) {
       return () async {
