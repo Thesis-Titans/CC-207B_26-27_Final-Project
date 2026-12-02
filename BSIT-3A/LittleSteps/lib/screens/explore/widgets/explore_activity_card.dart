@@ -16,6 +16,8 @@ class ExploreActivityCard extends StatelessWidget {
     required this.activity,
     required this.domainLabel,
     required this.onAdd,
+    this.isAdded = false,
+    this.isAdding = false,
     this.onAdapt,
     this.onTap,
   });
@@ -28,6 +30,12 @@ class ExploreActivityCard extends StatelessWidget {
 
   /// Callback invoked when the caregiver taps "Add to today's plan".
   final VoidCallback onAdd;
+
+  /// Whether this activity is already scheduled in today's plan.
+  final bool isAdded;
+
+  /// Whether an add-to-plan request for this activity is currently in flight.
+  final bool isAdding;
 
   /// Optional callback invoked when the caregiver taps "Adapt activity".
   final VoidCallback? onAdapt;
@@ -113,10 +121,19 @@ class ExploreActivityCard extends StatelessWidget {
                               ),
                               label: const Text('Adapt activity'),
                             ),
-                          FilledButton.icon(
-                            onPressed: onAdd,
-                            icon: const Icon(Icons.add),
-                            label: const Text("Add to today's plan"),
+                          GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            excludeFromSemantics: true,
+                            onTap: (isAdded || isAdding) ? () {} : null,
+                            child: FilledButton.icon(
+                              onPressed: (isAdded || isAdding) ? null : onAdd,
+                              icon: Icon(isAdded ? Icons.check : Icons.add),
+                              label: Text(
+                                isAdded
+                                    ? "Added to today's plan"
+                                    : "Add to today's plan",
+                              ),
+                            ),
                           ),
                         ],
                       ),
@@ -136,10 +153,19 @@ class ExploreActivityCard extends StatelessWidget {
                           ),
                           const SizedBox(height: AppSpacing.space8),
                         ],
-                        FilledButton.icon(
-                          onPressed: onAdd,
-                          icon: const Icon(Icons.add),
-                          label: const Text("Add to today's plan"),
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          excludeFromSemantics: true,
+                          onTap: (isAdded || isAdding) ? () {} : null,
+                          child: FilledButton.icon(
+                            onPressed: (isAdded || isAdding) ? null : onAdd,
+                            icon: Icon(isAdded ? Icons.check : Icons.add),
+                            label: Text(
+                              isAdded
+                                  ? "Added to today's plan"
+                                  : "Add to today's plan",
+                            ),
+                          ),
                         ),
                       ],
                     ),

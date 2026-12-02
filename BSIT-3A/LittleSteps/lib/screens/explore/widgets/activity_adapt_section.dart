@@ -31,6 +31,7 @@ class ActivityAdaptSection extends StatelessWidget {
     required this.onTryAnother,
     this.errorMessage,
     this.adaptedResponse,
+    this.isAdaptedAdded = false,
     this.onAddAdapted,
   });
 
@@ -72,6 +73,9 @@ class ActivityAdaptSection extends StatelessWidget {
 
   /// Adapted variation result, or `null` when none has been generated yet.
   final AdaptActivityResponse? adaptedResponse;
+
+  /// Whether the adapted activity is already scheduled in today's plan.
+  final bool isAdaptedAdded;
 
   /// Optional callback scheduling the adapted activity onto Today's plan.
   final VoidCallback? onAddAdapted;
@@ -176,6 +180,7 @@ class ActivityAdaptSection extends StatelessWidget {
               AdaptedActivityCard(
                 response: result,
                 isScheduling: isScheduling,
+                isAdded: isAdaptedAdded,
                 onTryAnother: onTryAnother,
                 onAddAdapted: onAddAdapted,
               ),
