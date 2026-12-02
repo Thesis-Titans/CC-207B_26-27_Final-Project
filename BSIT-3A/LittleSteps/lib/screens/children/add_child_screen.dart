@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../../models/age_band.dart';
@@ -168,11 +169,14 @@ class _AddChildScreenState extends State<AddChildScreen> {
         // Make the newly created profile the active child.
         session.setActiveChild(child);
       } else {
+        final ageUnchanged = _useAgeBand
+            ? (editing.birthMonthYear == null && ageBand == editing.ageBand)
+            : _birthDateUnchanged;
         child = await childrenService.updateChild(
           id: editing.id,
           nickname: nickname,
-          ageBand: ageBand,
-          birthMonthYear: birthMonthYear,
+          ageBand: ageUnchanged ? null : ageBand,
+          birthMonthYear: ageUnchanged ? null : birthMonthYear,
         );
         // Keep the shell header chip synced if the active child was edited.
         if (session.activeChild?.id == child.id) {
@@ -205,7 +209,7 @@ class _AddChildScreenState extends State<AddChildScreen> {
         return;
       }
       setState(() {
-        _offline = true;
+        _errorMessage = "We couldn't save this profile. Please try again.";
       });
     } finally {
       if (mounted) {
@@ -220,6 +224,13 @@ class _AddChildScreenState extends State<AddChildScreen> {
   String get _birthMonthYear {
     final month = _birthMonth!.toString().padLeft(2, '0');
     return '$_birthYear-$month';
+  }
+
+  bool get _birthDateUnchanged {
+    final stored = widget.child?.birthMonthYear;
+    if (!_isEditing || _useAgeBand || stored == null) return false;
+    if (_birthYear == null || _birthMonth == null) return false;
+    return _birthMonthYear == stored;
   }
 
   // Derives the matching AgeBand for the selected birth year and month.
@@ -240,6 +251,9 @@ class _AddChildScreenState extends State<AddChildScreen> {
   String? _validateBirthYear(int? year) {
     if (year == null) {
       return 'Choose a year';
+    }
+    if (_birthDateUnchanged) {
+      return null;
     }
     final month = _birthMonth;
     if (month == null) {
@@ -266,165 +280,183 @@ class _AddChildScreenState extends State<AddChildScreen> {
       years.add(birthYear);
     }
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(_isEditing ? 'Edit child profile' : 'Add child profile'),
-      ),
-      body: SafeArea(
-        child: ResponsiveContentBox(
-          child: Form(
-            key: _formKey,
-            child: ListView(
-              padding: const EdgeInsets.all(AppSpacing.space16),
-              children: [
-                TextFormField(
-                  controller: _nicknameController,
-                  textInputAction: TextInputAction.done,
-                  textCapitalization: TextCapitalization.words,
-                  decoration: InputDecoration(
-                    labelText: 'Nickname',
-                    errorText: _fieldErrors['nickname'],
-                  ),
-                  validator: validateNickname,
-                  onChanged: (_) => _clearFieldError('nickname'),
-                  onFieldSubmitted: (_) => _submit(),
-                ),
-                const SizedBox(height: AppSpacing.space16),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Choose an age band instead'),
-                  value: _useAgeBand,
-                  onChanged: (value) {
-                    setState(() {
-                      _useAgeBand = value;
-                      _fieldErrors = Map.of(_fieldErrors)
-                        ..remove('ageBand')
-                        ..remove('birthMonthYear');
-                    });
-                  },
-                ),
-                const SizedBox(height: AppSpacing.space8),
-                // Only one way of giving the age is on screen, so the form only
-                // checks that one. The API needs exactly one of the two.
-                if (_useAgeBand)
-                  DropdownButtonFormField<AgeBand>(
-                    isExpanded: true,
-                    initialValue: _ageBand,
+    return PopScope(
+      canPop: !_saving,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(_isEditing ? 'Edit child profile' : 'Add child profile'),
+        ),
+        body: SafeArea(
+          child: ResponsiveContentBox(
+            child: Form(
+              key: _formKey,
+              child: ListView(
+                padding: const EdgeInsets.all(AppSpacing.space16),
+                children: [
+                  TextFormField(
+                    controller: _nicknameController,
+                    enabled: !_saving,
+                    textInputAction: TextInputAction.done,
+                    textCapitalization: TextCapitalization.words,
+                    maxLength: maxNicknameLength,
+                    maxLengthEnforcement: MaxLengthEnforcement.none,
                     decoration: InputDecoration(
-                      labelText: 'Age band',
-                      errorText: _fieldErrors['ageBand'],
+                      labelText: 'Nickname',
+                      errorText: _fieldErrors['nickname'],
                     ),
-                    items: [
-                      for (final ageBand in ageBands)
-                        DropdownMenuItem(
-                          value: ageBand,
-                          child: Text(ageBand.label),
-                        ),
-                    ],
-                    onChanged: (value) {
-                      setState(() {
-                        _ageBand = value;
-                      });
-                      _clearFieldError('ageBand');
-                    },
-                    validator: (value) =>
-                        value == null ? 'Choose an age band' : null,
-                  )
-                else ...[
-                  DropdownButtonFormField<int>(
-                    isExpanded: true,
-                    initialValue: _birthMonth,
-                    decoration: const InputDecoration(labelText: 'Birth month'),
-                    items: [
-                      for (var month = 1; month <= 12; month++)
-                        DropdownMenuItem(
-                          value: month,
-                          child: Text(
-                            DateFormat.MMMM().format(DateTime(2000, month)),
-                          ),
-                        ),
-                    ],
-                    onChanged: (value) {
-                      setState(() {
-                        _birthMonth = value;
-                      });
-                      _clearFieldError('birthMonthYear');
-                    },
-                    validator: (value) =>
-                        value == null ? 'Choose a month' : null,
+                    validator: validateNickname,
+                    onChanged: (_) => _clearFieldError('nickname'),
+                    onFieldSubmitted: (_) => _submit(),
                   ),
                   const SizedBox(height: AppSpacing.space16),
-                  DropdownButtonFormField<int>(
-                    isExpanded: true,
-                    initialValue: _birthYear,
-                    // A server error about the birth date shows here, under
-                    // the year, where the local birth date check shows too.
-                    decoration: InputDecoration(
-                      labelText: 'Birth year',
-                      errorText: _fieldErrors['birthMonthYear'],
-                    ),
-                    items: [
-                      for (final year in years)
-                        DropdownMenuItem(value: year, child: Text('$year')),
-                    ],
-                    onChanged: (value) {
-                      setState(() {
-                        _birthYear = value;
-                      });
-                      _clearFieldError('birthMonthYear');
-                    },
-                    validator: _validateBirthYear,
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Choose an age band instead'),
+                    value: _useAgeBand,
+                    onChanged: _saving
+                        ? null
+                        : (value) {
+                            setState(() {
+                              _useAgeBand = value;
+                              _fieldErrors = Map.of(_fieldErrors)
+                                ..remove('ageBand')
+                                ..remove('birthMonthYear');
+                            });
+                          },
                   ),
-                  if (band != null) ...[
-                    const SizedBox(height: AppSpacing.space8),
-                    Text('Age band: ${band.label}'),
+                  const SizedBox(height: AppSpacing.space8),
+                  // Only one way of giving the age is on screen, so the form only
+                  // checks that one. The API needs exactly one of the two.
+                  if (_useAgeBand)
+                    DropdownButtonFormField<AgeBand>(
+                      isExpanded: true,
+                      initialValue: _ageBand,
+                      decoration: InputDecoration(
+                        labelText: 'Age band',
+                        errorText: _fieldErrors['ageBand'],
+                      ),
+                      items: [
+                        for (final ageBand in ageBands)
+                          DropdownMenuItem(
+                            value: ageBand,
+                            child: Text(ageBand.label),
+                          ),
+                      ],
+                      onChanged: _saving
+                          ? null
+                          : (value) {
+                              setState(() {
+                                _ageBand = value;
+                              });
+                              _clearFieldError('ageBand');
+                            },
+                      validator: (value) =>
+                          value == null ? 'Choose an age band' : null,
+                    )
+                  else ...[
+                    DropdownButtonFormField<int>(
+                      isExpanded: true,
+                      initialValue: _birthMonth,
+                      decoration: const InputDecoration(
+                        labelText: 'Birth month',
+                      ),
+                      items: [
+                        for (var month = 1; month <= 12; month++)
+                          DropdownMenuItem(
+                            value: month,
+                            child: Text(
+                              DateFormat.MMMM().format(DateTime(2000, month)),
+                            ),
+                          ),
+                      ],
+                      onChanged: _saving
+                          ? null
+                          : (value) {
+                              setState(() {
+                                _birthMonth = value;
+                              });
+                              _clearFieldError('birthMonthYear');
+                            },
+                      validator: (value) =>
+                          value == null ? 'Choose a month' : null,
+                    ),
+                    const SizedBox(height: AppSpacing.space16),
+                    DropdownButtonFormField<int>(
+                      isExpanded: true,
+                      initialValue: _birthYear,
+                      // A server error about the birth date shows here, under
+                      // the year, where the local birth date check shows too.
+                      decoration: InputDecoration(
+                        labelText: 'Birth year',
+                        errorText: _fieldErrors['birthMonthYear'],
+                      ),
+                      items: [
+                        for (final year in years)
+                          DropdownMenuItem(value: year, child: Text('$year')),
+                      ],
+                      onChanged: _saving
+                          ? null
+                          : (value) {
+                              setState(() {
+                                _birthYear = value;
+                              });
+                              _clearFieldError('birthMonthYear');
+                            },
+                      validator: _validateBirthYear,
+                    ),
+                    if (band != null) ...[
+                      const SizedBox(height: AppSpacing.space8),
+                      Text('Age band: ${band.label}'),
+                    ],
+                  ],
+                  const SizedBox(height: AppSpacing.space16),
+                  if (_offline) ...[
+                    const ChildOfflineNotice(),
+                    const SizedBox(height: AppSpacing.space16),
+                  ],
+                  if (_errorMessage != null) ...[
+                    Text(
+                      _errorMessage!,
+                      style: Theme.of(context).textTheme.bodyMedium
+                          ?.copyWith(color: AppColors.textError),
+                    ),
+                    const SizedBox(height: AppSpacing.space16),
+                  ],
+                  SizedBox(
+                    height: AppSizes.touchTarget,
+                    child: FilledButton(
+                      onPressed: _saving ? null : _submit,
+                      child: _saving
+                          ? const SizedBox(
+                              width: 22,
+                              height: 22,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.5,
+                                color: AppColors.surfaceCard,
+                              ),
+                            )
+                          : const Text('Save'),
+                    ),
+                  ),
+                  if (_isEditing) ...[
+                    const SizedBox(height: AppSpacing.space20),
+                    Center(
+                      child: TextButton(
+                        onPressed: _saving
+                            ? null
+                            : () => Navigator.pushNamed(
+                                context,
+                                AppRoutes.accountSettings,
+                              ),
+                        child: const Text(
+                          'Need to delete this profile and its records? Manage in Settings',
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    ),
                   ],
                 ],
-                const SizedBox(height: AppSpacing.space16),
-                if (_offline) ...[
-                  const ChildOfflineNotice(),
-                  const SizedBox(height: AppSpacing.space16),
-                ],
-                if (_errorMessage != null) ...[
-                  Text(
-                    _errorMessage!,
-                    style: Theme.of(context).textTheme.bodyMedium
-                        ?.copyWith(color: AppColors.textError),
-                  ),
-                  const SizedBox(height: AppSpacing.space16),
-                ],
-                SizedBox(
-                  height: AppSizes.touchTarget,
-                  child: FilledButton(
-                    onPressed: _saving ? null : _submit,
-                    child: _saving
-                        ? const SizedBox(
-                            width: 22,
-                            height: 22,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2.5,
-                              color: AppColors.surfaceCard,
-                            ),
-                          )
-                        : const Text('Save'),
-                  ),
-                ),
-                if (_isEditing) ...[
-                  const SizedBox(height: AppSpacing.space20),
-                  Center(
-                    child: TextButton(
-                      onPressed: () => Navigator.pushNamed(
-                        context,
-                        AppRoutes.accountSettings,
-                      ),
-                      child: const Text(
-                        'Need to delete this profile and its records? Manage in Settings',
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                  ),
-                ],
-              ],
+              ),
             ),
           ),
         ),

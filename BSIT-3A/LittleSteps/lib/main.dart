@@ -67,6 +67,7 @@ class _LittleStepsAppState extends State<LittleStepsApp> {
           tokenProvider: () => _sessionState.idToken,
           onRefreshToken: () => _sessionState.refreshToken(),
           onSessionExpired: () {
+            if (!_sessionState.isAuthenticated) return;
             _sessionState.handleSessionExpired();
             _navigatorKey.currentState?.pushNamedAndRemoveUntil(
               AppRoutes.signedOut,

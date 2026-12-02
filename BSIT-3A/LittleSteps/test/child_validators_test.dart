@@ -34,6 +34,10 @@ void main() {
         validateNickname('Mi\ta'),
         "Nickname can't contain line breaks or tabs",
       );
+      expect(
+        validateNickname('Mi\u200Ba'),
+        "Nickname can't contain hidden characters",
+      );
     });
 
     // Stricter than the API: letters, spaces, - ' and . only.

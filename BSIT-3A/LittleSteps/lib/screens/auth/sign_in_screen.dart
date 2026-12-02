@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../routing/app_router.dart';
 import '../../services/auth_service.dart';
+import '../../services/auth_session_state.dart';
 import '../../services/children_service.dart';
 import '../../theme/app_tokens.dart';
 import '../../utils/accessibility.dart';
@@ -48,10 +49,21 @@ class _SignInScreenState extends State<SignInScreen> {
 
   void _announce(String message) => announceForAccessibility(context, message);
 
+  void _showForgotPasswordDialog() {
+    showDialog<void>(
+      context: context,
+      builder: (_) => _ForgotPasswordDialog(
+        initialEmail: _emailController.text.trim(),
+        sessionState: AuthScope.of(context),
+      ),
+    );
+  }
+
   Future<void> _submit([
     String? overrideEmail,
     String? overridePassword,
   ]) async {
+    if (_submitting) return;
     final email = overrideEmail ?? _emailController.text.trim();
     final password = overridePassword ?? _passwordController.text;
 
@@ -69,6 +81,7 @@ class _SignInScreenState extends State<SignInScreen> {
 
     try {
       await sessionState.signIn(email: email, password: password);
+      apiClient.isOffline = false;
       try {
         final childrenService = ChildrenService(apiClient: apiClient);
         final children = await childrenService.getChildren();
@@ -168,16 +181,7 @@ class _SignInScreenState extends State<SignInScreen> {
                   Align(
                     alignment: Alignment.centerRight,
                     child: TextButton(
-                      onPressed: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'Password reset instructions will be sent to your registered email address.',
-                            ),
-                            duration: AppMotion.snackbarDefault,
-                          ),
-                        );
-                      },
+                      onPressed: _submitting ? null : _showForgotPasswordDialog,
                       child: const Text('Forgot password?'),
                     ),
                   ),
@@ -198,6 +202,125 @@ class _SignInScreenState extends State<SignInScreen> {
           onPressed: () => Navigator.pushNamed(context, AppRoutes.register),
         ),
       ),
+    );
+  }
+}
+
+class _ForgotPasswordDialog extends StatefulWidget {
+  const _ForgotPasswordDialog({
+    required this.initialEmail,
+    required this.sessionState,
+  });
+
+  final String initialEmail;
+  final AuthSessionState sessionState;
+
+  @override
+  State<_ForgotPasswordDialog> createState() => _ForgotPasswordDialogState();
+}
+
+class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _emailController;
+  bool _busy = false;
+  bool _sent = false;
+  String? _feedback;
+
+  @override
+  void initState() {
+    super.initState();
+    _emailController = TextEditingController(text: widget.initialEmail);
+  }
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _sendReset() async {
+    if (_busy || !_formKey.currentState!.validate()) return;
+    setState(() {
+      _busy = true;
+      _feedback = null;
+    });
+    try {
+      await widget.sessionState.sendPasswordResetEmail(
+        _emailController.text.trim(),
+      );
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _sent = true;
+        _feedback = 'If an account matches that email, a password reset link has been sent.';
+      });
+    } on AuthException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _sent = false;
+        _feedback = e.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _sent = false;
+        _feedback = 'Could not send a reset email right now. Please check the address and try again.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return AlertDialog(
+      title: const Text('Reset password'),
+      content: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Enter the email for your account and we will send you a password reset link.',
+            ),
+            const SizedBox(height: AppSpacing.space12),
+            TextFormField(
+              controller: _emailController,
+              enabled: !_busy,
+              keyboardType: TextInputType.emailAddress,
+              textInputAction: TextInputAction.done,
+              decoration: const InputDecoration(
+                labelText: 'Email',
+                hintText: 'you@example.com',
+              ),
+              validator: validateAuthEmail,
+              onFieldSubmitted: (_) => _sendReset(),
+            ),
+            if (_feedback != null) ...[
+              const SizedBox(height: AppSpacing.space12),
+              Text(
+                _feedback!,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: _sent ? AppColors.forest : AppColors.textError,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.of(context).pop(),
+          child: Text(_sent ? 'Done' : 'Cancel'),
+        ),
+        if (!_sent)
+          FilledButton(
+            onPressed: _busy ? null : _sendReset,
+            child: Text(_busy ? 'Sending...' : 'Send reset link'),
+          ),
+      ],
     );
   }
 }

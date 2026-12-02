@@ -110,6 +110,10 @@ class _StorybooksSectionState extends State<StorybooksSection> {
   String? _lastLoadedChildId;
   List<SavedBook> _savedBooks = [];
   final Set<String> _pendingSaves = {};
+  final Set<String> _schedulingActivityIds = {};
+  int _booksRequestId = 0;
+  int _savedRequestId = 0;
+  bool _isLoadingPlayIdea = false;
 
   int _visibleCatalogCount = _bookPageSize;
   int _visibleSavedCount = _bookPageSize;
@@ -168,10 +172,15 @@ class _StorybooksSectionState extends State<StorybooksSection> {
     super.dispose();
   }
 
-  Future<void> _loadRhymes() async {
+  Future<void> _loadRhymes({bool clearOffline = false}) async {
     final canFetch =
         widget.catalogService != null || AuthScope.maybeOf(context) != null;
     if (!canFetch) return;
+
+    final service = _resolveCatalogService();
+    if (clearOffline) {
+      service.apiClient.isOffline = false;
+    }
 
     setState(() {
       _isLoadingRhymes = true;
@@ -179,7 +188,7 @@ class _StorybooksSectionState extends State<StorybooksSection> {
     });
 
     try {
-      final fetched = await _resolveCatalogService().getRhymes();
+      final fetched = await service.getRhymes();
       if (!mounted) return;
       setState(() {
         _rhymes = fetched;
@@ -196,7 +205,8 @@ class _StorybooksSectionState extends State<StorybooksSection> {
     }
   }
 
-  Future<void> _loadOpenLibraryBooks() async {
+  Future<void> _loadOpenLibraryBooks({bool clearOffline = false}) async {
+    final requestId = ++_booksRequestId;
     setState(() {
       _isLoadingBooks = true;
       _booksError = null;
@@ -204,6 +214,9 @@ class _StorybooksSectionState extends State<StorybooksSection> {
 
     try {
       final service = _resolveBooksService();
+      if (clearOffline) {
+        service.apiClient.isOffline = false;
+      }
       final results = _searchQuery.trim().isNotEmpty
           ? await service.searchBooks(_searchQuery.trim(), limit: _searchLimit)
           : await service.fetchBooks(
@@ -211,7 +224,7 @@ class _StorybooksSectionState extends State<StorybooksSection> {
               limit: _catalogLimit,
             );
 
-      if (!mounted) return;
+      if (!mounted || requestId != _booksRequestId) return;
       setState(() {
         _openLibraryBooks = results;
         _visibleCatalogCount = _bookPageSize;
@@ -219,7 +232,7 @@ class _StorybooksSectionState extends State<StorybooksSection> {
         _showingOfflineBooks = widget.isOffline || service.apiClient.isOffline;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || requestId != _booksRequestId) return;
       setState(() {
         _openLibraryBooks = [];
         _visibleCatalogCount = _bookPageSize;
@@ -230,7 +243,8 @@ class _StorybooksSectionState extends State<StorybooksSection> {
     }
   }
 
-  Future<void> _loadSavedBooks() async {
+  Future<void> _loadSavedBooks({bool clearOffline = false}) async {
+    final requestId = ++_savedRequestId;
     final childId = widget.activeChild?.id;
     final session = AuthScope.maybeOf(context);
     final canFetchSaved =
@@ -254,8 +268,15 @@ class _StorybooksSectionState extends State<StorybooksSection> {
 
     try {
       final service = _resolveBooksService();
+      if (clearOffline) {
+        service.apiClient.isOffline = false;
+      }
       final saved = await service.fetchSavedBooks(childId);
-      if (!mounted) return;
+      if (!mounted ||
+          requestId != _savedRequestId ||
+          childId != widget.activeChild?.id) {
+        return;
+      }
       setState(() {
         _savedBooks = saved;
         _visibleSavedCount = _bookPageSize;
@@ -265,7 +286,11 @@ class _StorybooksSectionState extends State<StorybooksSection> {
       });
       widget.onSavedCountChanged?.call(saved.length);
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted ||
+          requestId != _savedRequestId ||
+          childId != widget.activeChild?.id) {
+        return;
+      }
       setState(() {
         _isLoadingSaved = false;
         _savedBooksError = 'Your bookshelf could not be loaded. Check your connection and try again.';
@@ -276,6 +301,7 @@ class _StorybooksSectionState extends State<StorybooksSection> {
   bool _isBookSaved(String bookId) => _savedBooks.any((b) => b.id == bookId);
 
   Future<void> _handleToggleSave(BookItem book) async {
+    if (_pendingSaves.contains(book.id)) return;
     final childId = widget.activeChild?.id;
     if (childId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -290,6 +316,7 @@ class _StorybooksSectionState extends State<StorybooksSection> {
     setState(() => _pendingSaves.add(book.id));
 
     final service = _resolveBooksService();
+    service.apiClient.isOffline = false;
     try {
       if (isCurrentlySaved) {
         await service.removeBookFromShelf(childId, book.id);
@@ -332,27 +359,35 @@ class _StorybooksSectionState extends State<StorybooksSection> {
   }
 
   Future<void> _handleGetPlayIdea(BookItem book) async {
+    if (_isLoadingPlayIdea) return;
+    _isLoadingPlayIdea = true;
     final childNickname = widget.activeChild?.nickname ?? 'your child';
     final ageBand = widget.activeChild?.ageBand ?? defaultAgeBandCode;
 
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const Center(
-        child: Card(
-          child: Padding(
-            padding: EdgeInsets.all(AppSpacing.space24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                CircularProgressIndicator(color: AppColors.forest),
-                SizedBox(height: AppSpacing.space16),
-                Text('Finding play companion idea…'),
-              ],
+    var loadingDialogOpen = true;
+    unawaited(
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => const PopScope(
+          canPop: false,
+          child: Center(
+            child: Card(
+              child: Padding(
+                padding: EdgeInsets.all(AppSpacing.space24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CircularProgressIndicator(color: AppColors.forest),
+                    SizedBox(height: AppSpacing.space16),
+                    Text('Finding play companion idea…'),
+                  ],
+                ),
+              ),
             ),
           ),
         ),
-      ),
+      ).whenComplete(() => loadingDialogOpen = false),
     );
 
     var ideaTitle = 'Story & Play: ${book.title}';
@@ -364,7 +399,9 @@ class _StorybooksSectionState extends State<StorybooksSection> {
     String? badge = 'Suggested by AI';
 
     try {
-      final res = await _resolveAiService().getStoryActivity(
+      final service = _resolveAiService();
+      service.apiClient.isOffline = false;
+      final res = await service.getStoryActivity(
         bookTitle: book.title,
         subjects: book.subjects,
         ageBand: ageBand,
@@ -384,7 +421,10 @@ class _StorybooksSectionState extends State<StorybooksSection> {
     } catch (_) {
       badge = 'Our pick';
     } finally {
-      if (mounted && Navigator.of(context, rootNavigator: true).canPop()) {
+      _isLoadingPlayIdea = false;
+      if (mounted &&
+          loadingDialogOpen &&
+          Navigator.of(context, rootNavigator: true).canPop()) {
         Navigator.of(context, rootNavigator: true).pop();
       }
     }
@@ -438,6 +478,7 @@ class _StorybooksSectionState extends State<StorybooksSection> {
     required String snackbarTitle,
     required String missingChildMessage,
   }) async {
+    if (_schedulingActivityIds.contains(activity.id)) return;
     if (widget.onPlanActivity != null) {
       widget.onPlanActivity!(activity);
       return;
@@ -450,8 +491,11 @@ class _StorybooksSectionState extends State<StorybooksSection> {
       return;
     }
 
+    _schedulingActivityIds.add(activity.id);
+    final service = _resolvePlanService();
+    service.apiClient.isOffline = false;
     try {
-      await _resolvePlanService().addActivityToPlan(
+      await service.addActivityToPlan(
         childId: childId,
         activityId: activity.id,
         scheduledDate: todayIsoDate(),
@@ -472,6 +516,8 @@ class _StorybooksSectionState extends State<StorybooksSection> {
           const SnackBar(content: Text('Could not add to plan right now.')),
         );
       }
+    } finally {
+      _schedulingActivityIds.remove(activity.id);
     }
   }
 
@@ -496,7 +542,10 @@ class _StorybooksSectionState extends State<StorybooksSection> {
     }
 
     if (_rhymesError != null && _rhymes.isEmpty) {
-      return ErrorView(message: _rhymesError!, onRetry: _loadRhymes);
+      return ErrorView(
+        message: _rhymesError!,
+        onRetry: () => _loadRhymes(clearOffline: true),
+      );
     }
 
     if (_rhymes.isEmpty) {
@@ -549,7 +598,7 @@ class _StorybooksSectionState extends State<StorybooksSection> {
               setState(() => _selectedSubject = subject);
               _loadOpenLibraryBooks();
             },
-            onRetry: _loadOpenLibraryBooks,
+            onRetry: () => _loadOpenLibraryBooks(clearOffline: true),
             onShowPictureBooks: () {
               setState(() {
                 _searchController.clear();
@@ -573,7 +622,7 @@ class _StorybooksSectionState extends State<StorybooksSection> {
             visibleCount: _visibleSavedCount,
             isBookSaved: _isBookSaved,
             pendingSaveIds: _pendingSaves,
-            onRetry: _loadSavedBooks,
+            onRetry: () => _loadSavedBooks(clearOffline: true),
             onSearchBooks: () =>
                 widget.onShelfSelected?.call(BookshelfShelf.openLibrary),
             onToggleSave: _handleToggleSave,

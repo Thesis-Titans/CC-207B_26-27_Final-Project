@@ -550,4 +550,49 @@ void main() {
       expect(semanticsFinder, findsOneWidget);
     });
   });
+
+  group('Error Sanitization Tests', () {
+    test('sanitizes SocketException and non-JSON 502 HTML responses', () async {
+      final socketClient = ApiClient(
+        baseUrl: 'http://test',
+        httpClient: MockClient((_) async {
+          throw const SocketException(
+            'OS Error: Connection refused, port = 5001',
+          );
+        }),
+      );
+
+      expect(
+        () => socketClient.get('/api/v1/children'),
+        throwsA(
+          isA<NoConnectionApiException>().having(
+            (e) => e.message,
+            'message',
+            'No network connection. Working offline.',
+          ),
+        ),
+      );
+
+      final htmlErrorClient = ApiClient(
+        baseUrl: 'http://test',
+        httpClient: MockClient((_) async {
+          return http.Response(
+            '<html><body>502 Bad Gateway</body></html>',
+            502,
+          );
+        }),
+      );
+
+      expect(
+        () => htmlErrorClient.get('/api/v1/children'),
+        throwsA(
+          isA<ServerApiException>().having(
+            (e) => e.message,
+            'message',
+            'The service is temporarily unavailable. Please try again.',
+          ),
+        ),
+      );
+    });
+  });
 }

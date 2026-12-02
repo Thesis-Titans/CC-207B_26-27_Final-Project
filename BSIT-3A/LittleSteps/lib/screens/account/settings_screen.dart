@@ -55,6 +55,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _isExporting = false;
   final Set<String> _deletingChildren = {};
   bool _isDeletingAccount = false;
+  bool _isSigningOut = false;
   late final List<Child> _children = List.of(widget.children);
   bool _loadedRemoteChildren = false;
   WeatherLocation? _localWeatherLocation = WeatherLocation.iloiloCity;
@@ -85,10 +86,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final session = AuthScope.maybeOf(context);
     if (session != null && session.isAuthenticated) {
       return () async {
-        await session.signOut();
-        if (mounted) {
-          Navigator.of(context)
-              .pushNamedAndRemoveUntil(AppRoutes.signIn, (_) => false);
+        if (_isSigningOut) return;
+        setState(() => _isSigningOut = true);
+        try {
+          await session.signOut();
+          if (mounted) {
+            Navigator.of(context)
+                .pushNamedAndRemoveUntil(AppRoutes.signIn, (_) => false);
+          }
+        } finally {
+          if (mounted) {
+            setState(() => _isSigningOut = false);
+          }
         }
       };
     }
@@ -166,6 +175,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   icon: Icons.logout,
                   title: 'Sign out',
                   subtitle: 'Sign out when you are done on a shared phone.',
+                  isLoading: _isSigningOut,
                   onTap: signOutAction ?? _showSignInUnavailable,
                 ),
               ],
@@ -198,8 +208,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _SettingsAction(
                   icon: Icons.person_add_alt_1_outlined,
                   title: 'Add a child',
-                  onTap: () =>
-                      Navigator.pushNamed(context, AppRoutes.childrenAdd),
+                  onTap: () async {
+                    await Navigator.pushNamed(context, AppRoutes.childrenAdd);
+                    if (!mounted) return;
+                    final service = _effectiveChildrenService;
+                    if (service != null) {
+                      await _loadChildren(service);
+                    }
+                  },
                 ),
               ],
             ),
@@ -285,6 +301,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _downloadData() async {
+    if (_isExporting) return;
     final service = _effectiveAccountService;
     if (service == null) {
       _showSignInUnavailable();
@@ -292,6 +309,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
 
     setState(() => _isExporting = true);
+    service.apiClient.isOffline = false;
     try {
       final json = const JsonEncoder.withIndent('  ')
           .convert(await service.exportData());
@@ -317,6 +335,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _confirmDeleteChild(Child child) async {
+    if (_deletingChildren.contains(child.id)) return;
     final confirmed = await _confirmDeletion(
       title: 'Delete ${child.nickname}’s records?',
       message:
@@ -324,7 +343,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           'observations, journal entries and weekly summaries.',
       confirmLabel: 'Delete records',
     );
-    if (!confirmed || !mounted) return;
+    if (!confirmed || !mounted || _deletingChildren.contains(child.id)) return;
 
     final service = _effectiveChildrenService;
     if (service == null) {
@@ -333,6 +352,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
 
     setState(() => _deletingChildren.add(child.id));
+    service.apiClient.isOffline = false;
     try {
       await service.deleteChild(child.id);
       if (mounted) {
@@ -352,6 +372,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _confirmDeleteAccount() async {
+    if (_isDeletingAccount) return;
     final confirmed = await _confirmDeletion(
       title: 'Delete your account?',
       message:
@@ -359,7 +380,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           'observations, journal entries and weekly summaries.',
       confirmLabel: 'Delete account',
     );
-    if (!confirmed || !mounted) return;
+    if (!confirmed || !mounted || _isDeletingAccount) return;
 
     final service = _effectiveAccountService;
     if (service == null) {
@@ -368,6 +389,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
 
     setState(() => _isDeletingAccount = true);
+    service.apiClient.isOffline = false;
     try {
       await service.deleteAccount();
       if (widget.onAccountDeleted != null) {

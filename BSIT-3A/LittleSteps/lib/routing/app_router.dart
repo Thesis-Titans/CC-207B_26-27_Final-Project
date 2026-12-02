@@ -83,13 +83,16 @@ abstract final class AppRouter {
       case AppRoutes.splash:
         return MaterialPageRoute(builder: (_) => const SplashScreen());
       case AppRoutes.signIn:
-        final notice = settings.arguments as String?;
+        final notice = settings.arguments is String
+            ? settings.arguments as String
+            : null;
         return MaterialPageRoute(builder: (_) => SignInScreen(notice: notice));
       case AppRoutes.register:
         return MaterialPageRoute(builder: (_) => const RegisterScreen());
       case AppRoutes.signedOut:
-        final message =
-            settings.arguments as String? ?? 'Please sign in again to continue';
+        final message = settings.arguments is String
+            ? settings.arguments as String
+            : 'Please sign in again to continue';
         return MaterialPageRoute(
           builder: (_) => SignedOutScreen(message: message),
         );
@@ -134,7 +137,9 @@ abstract final class AppRouter {
           },
         );
       case AppRoutes.aiSuggest:
-        final initialSetting = settings.arguments as String?;
+        final initialSetting = settings.arguments is String
+            ? settings.arguments as String
+            : null;
         return MaterialPageRoute(
           builder: (context) {
             final auth = AuthScope.maybeOf(context);

@@ -141,6 +141,7 @@ class _TodayScreenState extends State<TodayScreen> {
   bool _initialLoadStarted = false;
   String? _loadedChildId;
   String? _loadedWeatherCityKey;
+  final Set<String> _pendingPlanIds = <String>{};
 
   Child? get _resolvedChild =>
       widget.activeChild ?? AuthScope.maybeOf(context)?.activeChild;
@@ -345,6 +346,10 @@ class _TodayScreenState extends State<TodayScreen> {
     if (silent && widget.initialDate == null) {
       _currentDate = DateTime.now();
     }
+    if (silent && !widget.isOffline) {
+      _isOffline = false;
+      _resolveApiClient().isOffline = false;
+    }
 
     final keepVisible =
         silent &&
@@ -427,7 +432,7 @@ class _TodayScreenState extends State<TodayScreen> {
         if (_loadedWeatherCityKey == requestedWeatherKey) {
           _weatherHint = fetchedWeather;
         }
-        _isOffline = _isOffline || isClientOffline;
+        _isOffline = isClientOffline;
         _viewState = fetchedPlans.isEmpty
             ? TodayViewState.empty
             : TodayViewState.ready;
@@ -455,7 +460,7 @@ class _TodayScreenState extends State<TodayScreen> {
       });
       _announce(_errorMessage ?? 'An error occurred loading today plan');
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || targetChildId != _loadedChildId) return;
       if (keepVisible) return;
       setState(() {
         _viewState = _isOffline ? TodayViewState.offline : TodayViewState.error;
@@ -467,6 +472,7 @@ class _TodayScreenState extends State<TodayScreen> {
   }
 
   Future<void> _markComplete(PlanItem plan, Activity activity) async {
+    if (_pendingPlanIds.contains(plan.id)) return;
     if (_isOffline || _resolveApiClient().isOffline) {
       _announce("This activity wasn't marked complete");
       ScaffoldMessenger.of(context).showSnackBar(
@@ -496,6 +502,7 @@ class _TodayScreenState extends State<TodayScreen> {
       updatedAt: DateTime.now(),
     );
 
+    _pendingPlanIds.add(plan.id);
     setState(() {
       _plans[previousIndex] = updatedPlan;
     });
@@ -507,8 +514,8 @@ class _TodayScreenState extends State<TodayScreen> {
         status: PlanItem.statusCompleted,
       );
 
-      _announce('${activity.title} marked complete');
       if (!mounted) return;
+      _announce('${activity.title} marked complete');
 
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
       ScaffoldMessenger.of(context).showSnackBar(
@@ -524,9 +531,12 @@ class _TodayScreenState extends State<TodayScreen> {
       );
     } catch (_) {
       if (!mounted) return;
-      setState(() {
-        _plans[previousIndex] = plan;
-      });
+      final rollbackIndex = _plans.indexWhere((p) => p.id == plan.id);
+      if (rollbackIndex != -1) {
+        setState(() {
+          _plans[rollbackIndex] = plan;
+        });
+      }
       _announce("This activity wasn't marked complete");
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -535,12 +545,16 @@ class _TodayScreenState extends State<TodayScreen> {
           backgroundColor: AppColors.error,
         ),
       );
+    } finally {
+      _pendingPlanIds.remove(plan.id);
     }
   }
 
   Future<void> _undoComplete(PlanItem plan, Activity activity) async {
+    if (_pendingPlanIds.contains(plan.id)) return;
     final targetIndex = _plans.indexWhere((p) => p.id == plan.id);
     if (targetIndex == -1) return;
+    final previousPlan = _plans[targetIndex];
 
     final restoredPlan = PlanItem(
       id: plan.id,
@@ -556,6 +570,7 @@ class _TodayScreenState extends State<TodayScreen> {
       updatedAt: DateTime.now(),
     );
 
+    _pendingPlanIds.add(plan.id);
     setState(() {
       _plans[targetIndex] = restoredPlan;
     });
@@ -566,15 +581,24 @@ class _TodayScreenState extends State<TodayScreen> {
         planId: plan.id,
         status: PlanItem.statusPlanned,
       );
+      if (!mounted) return;
       _announce('Completion undone for ${activity.title}');
     } catch (_) {
       if (!mounted) return;
+      final rollbackIndex = _plans.indexWhere((p) => p.id == plan.id);
+      if (rollbackIndex != -1) {
+        setState(() {
+          _plans[rollbackIndex] = previousPlan;
+        });
+      }
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Could not undo completion. Please try again.'),
           duration: AppMotion.snackbarDefault,
         ),
       );
+    } finally {
+      _pendingPlanIds.remove(plan.id);
     }
   }
 
@@ -697,6 +721,14 @@ class _TodayScreenState extends State<TodayScreen> {
     );
   }
 
+  Future<void> _retryLoad() async {
+    if (!widget.isOffline) {
+      _isOffline = false;
+      _resolveApiClient().isOffline = false;
+    }
+    await _loadTodayPlan();
+  }
+
   Widget _buildBody() {
     switch (_viewState) {
       case TodayViewState.loading:
@@ -704,7 +736,7 @@ class _TodayScreenState extends State<TodayScreen> {
       case TodayViewState.error:
         return ErrorView(
           message: _errorMessage ?? 'Something went wrong loading today plan.',
-          onRetry: _loadTodayPlan,
+          onRetry: _retryLoad,
         );
       case TodayViewState.empty:
       case TodayViewState.offline:
@@ -813,9 +845,10 @@ class _TodayScreenState extends State<TodayScreen> {
     );
 
     return RefreshIndicator(
-      onRefresh: _loadTodayPlan,
+      onRefresh: _retryLoad,
       color: AppColors.forest,
       child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(AppSpacing.space16),
         children: [
           Column(

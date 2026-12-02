@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../models/recommendation.dart';
 import '../../../theme/app_tokens.dart';
@@ -137,6 +138,8 @@ class ActivityAdaptSection extends StatelessWidget {
                 TextField(
                   controller: missingMaterialController,
                   enabled: !isAdapting,
+                  maxLength: 60,
+                  maxLengthEnforcement: MaxLengthEnforcement.none,
                   decoration: const InputDecoration(
                     labelText: 'What material are you missing?',
                     hintText: 'For example: cups, wooden spoon, towel',

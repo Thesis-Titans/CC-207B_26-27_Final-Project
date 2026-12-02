@@ -226,7 +226,12 @@ class _ShellScreenState extends State<ShellScreen> {
 
     final noChildView = NoChildrenView(
       caregiverName: formattedCaregiver,
-      onAddChild: () => Navigator.pushNamed(context, AppRoutes.childrenAdd),
+      onAddChild: () async {
+        await Navigator.pushNamed(context, AppRoutes.childrenAdd);
+        if (mounted) {
+          await _refreshChildren(force: true);
+        }
+      },
     );
 
     final exploreScreen = ExploreScreen(
@@ -468,6 +473,13 @@ class _ShellScreenState extends State<ShellScreen> {
             sessionState.setActiveChild(child);
           }
           widget.onChildSelected?.call(child);
+        },
+        onAddChild: () async {
+          Navigator.pop(sheetContext);
+          await Navigator.pushNamed(context, AppRoutes.childrenAdd);
+          if (mounted && isAuthenticated) {
+            await _refreshChildren(force: true);
+          }
         },
         onSignOut: () async {
           // Close the modal bottom sheet before clearing session routes.

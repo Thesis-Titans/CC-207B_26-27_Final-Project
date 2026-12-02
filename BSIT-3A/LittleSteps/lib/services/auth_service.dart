@@ -40,6 +40,12 @@ abstract class AuthService {
   /// Refreshes the ID token using [refreshToken].
   Future<AuthUser> refreshToken(String refreshToken);
 
+  /// Sends a password reset link to [email].
+  ///
+  /// Ignores unknown-email responses to avoid account enumeration, and throws
+  /// an [AuthException] on invalid addresses or network failures.
+  Future<void> sendPasswordResetEmail(String email);
+
   /// Signs out the current caregiver.
   Future<void> signOut();
 }
@@ -124,26 +130,86 @@ class FirebaseAuthRestService implements AuthService {
   @override
   Future<AuthUser> refreshToken(String refreshToken) async {
     final uri = Uri.parse('$_secureTokenBaseUrl/token?key=$apiKey');
-    final response = await httpClient
-        .post(
-          uri,
-          headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-          body: {'grant_type': 'refresh_token', 'refresh_token': refreshToken},
-        )
-        .timeout(requestTimeout);
-
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      final json = jsonDecode(response.body) as Map<String, dynamic>;
-      final expiresIn =
-          int.tryParse(json['expires_in']?.toString() ?? '3600') ?? 3600;
-      return AuthUser(
-        id: json['user_id'] as String? ?? '',
-        email: '',
-        idToken: json['id_token'] as String? ?? '',
-        refreshToken: json['refresh_token'] as String? ?? refreshToken,
-        expiresAt: DateTime.now().add(Duration(seconds: expiresIn)),
+    final http.Response response;
+    try {
+      response = await httpClient
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+            body: {
+              'grant_type': 'refresh_token',
+              'refresh_token': refreshToken,
+            },
+          )
+          .timeout(requestTimeout);
+    } on TimeoutException {
+      throw const AuthException(
+        code: 'auth/network-request-failed',
+        message: "We couldn't reach the sign-in service. Check your connection and try again.",
+      );
+    } on SocketException {
+      throw const AuthException(
+        code: 'auth/network-request-failed',
+        message: "We couldn't reach the sign-in service. Check your connection and try again.",
+      );
+    } on http.ClientException {
+      throw const AuthException(
+        code: 'auth/network-request-failed',
+        message: "We couldn't reach the sign-in service. Check your connection and try again.",
+      );
+    } catch (e) {
+      if (e is AuthException) rethrow;
+      throw const AuthException(
+        code: 'auth/unknown',
+        message: 'Something went wrong while connecting. Please try again.',
       );
     }
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      try {
+        final json = jsonDecode(response.body) as Map<String, dynamic>;
+        final expiresIn =
+            int.tryParse(json['expires_in']?.toString() ?? '3600') ?? 3600;
+        return AuthUser(
+          id: json['user_id'] as String? ?? '',
+          email: '',
+          idToken: json['id_token'] as String? ?? '',
+          refreshToken: json['refresh_token'] as String? ?? refreshToken,
+          expiresAt: DateTime.now().add(Duration(seconds: expiresIn)),
+        );
+      } catch (_) {
+        throw const AuthException(
+          code: 'auth/unknown',
+          message: 'Something went wrong. Please try again.',
+        );
+      }
+    }
+
+    _handleErrorResponse(response);
+  }
+
+  @override
+  Future<void> sendPasswordResetEmail(String email) async {
+    final uri = Uri.parse('$_identityBaseUrl/accounts:sendOobCode?key=$apiKey');
+    final response = await _postJson(uri, {
+      'requestType': 'PASSWORD_RESET',
+      'email': email.trim(),
+    });
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return;
+    }
+
+    // Avoid revealing whether an email is registered on password-reset requests.
+    try {
+      final json = jsonDecode(response.body) as Map<String, dynamic>;
+      final error = json['error'];
+      final rawCode = error is Map<String, dynamic>
+          ? (error['message'] as String? ?? '')
+          : (error is String ? error : '');
+      if (rawCode.split(':').first.trim() == 'EMAIL_NOT_FOUND') {
+        return;
+      }
+    } catch (_) {}
 
     _handleErrorResponse(response);
   }
@@ -189,18 +255,25 @@ class FirebaseAuthRestService implements AuthService {
     required String fallbackEmail,
   }) {
     if (response.statusCode >= 200 && response.statusCode < 300) {
-      final json = jsonDecode(response.body) as Map<String, dynamic>;
-      final user = AuthUser.fromRestJson(json);
-      if (user.email.isEmpty) {
-        return AuthUser(
-          id: user.id,
-          email: fallbackEmail,
-          idToken: user.idToken,
-          refreshToken: user.refreshToken,
-          expiresAt: user.expiresAt,
+      try {
+        final json = jsonDecode(response.body) as Map<String, dynamic>;
+        final user = AuthUser.fromRestJson(json);
+        if (user.email.isEmpty) {
+          return AuthUser(
+            id: user.id,
+            email: fallbackEmail,
+            idToken: user.idToken,
+            refreshToken: user.refreshToken,
+            expiresAt: user.expiresAt,
+          );
+        }
+        return user;
+      } catch (_) {
+        throw const AuthException(
+          code: 'auth/unknown',
+          message: 'Something went wrong. Please try again.',
         );
       }
-      return user;
     }
 
     _handleErrorResponse(response);
@@ -239,6 +312,10 @@ class FirebaseAuthRestService implements AuthService {
         return 'auth/too-many-requests';
       case 'INVALID_EMAIL':
         return 'auth/invalid-email';
+      case 'WEAK_PASSWORD':
+        return 'auth/weak-password';
+      case 'OPERATION_NOT_ALLOWED':
+        return 'auth/operation-not-allowed';
       case 'TOKEN_EXPIRED':
       case 'USER_NOT_FOUND':
         return 'auth/user-token-expired';
@@ -255,6 +332,10 @@ class FirebaseAuthRestService implements AuthService {
         return 'An account already exists with this email address.';
       case 'auth/invalid-email':
         return 'Please enter a valid email address.';
+      case 'auth/weak-password':
+        return 'Please choose a stronger password (at least 8 characters).';
+      case 'auth/operation-not-allowed':
+        return 'This sign-in method is currently unavailable.';
       case 'auth/too-many-requests':
         return 'Too many attempts. Please wait a moment and try again.';
       case 'auth/network-request-failed':
@@ -264,7 +345,7 @@ class FirebaseAuthRestService implements AuthService {
       case 'auth/user-token-expired':
         return 'Your session has ended. Please sign in again.';
       default:
-        return 'Something went wrong while signing in. Please try again.';
+        return 'Something went wrong. Please try again.';
     }
   }
 }

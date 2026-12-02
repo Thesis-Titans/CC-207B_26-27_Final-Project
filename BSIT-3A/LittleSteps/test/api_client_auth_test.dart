@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -136,6 +137,71 @@ void main() {
         );
         expect(ApiClient.isProtectedPath('/api/v1/catalog/weather'), isFalse);
         expect(ApiClient.isProtectedPath('/health'), isFalse);
+      },
+    );
+
+    test('throws ServerApiException instead of FormatException on invalid 2xx JSON', () async {
+      final client = MockClient(
+        (request) async => http.Response('<html>Bad Gateway</html>', 200),
+      );
+
+      final apiClient = ApiClient(
+        baseUrl: 'http://test-api',
+        httpClient: client,
+      );
+
+      await expectLater(
+        () => apiClient.get('/api/v1/catalog/activities'),
+        throwsA(
+          isA<ServerApiException>()
+              .having((e) => e.code, 'code', 'INVALID_RESPONSE')
+              .having(
+                (e) => e.message,
+                'message',
+                'We received an unexpected response. Please try again.',
+              ),
+        ),
+      );
+    });
+
+    test(
+      'deduplicates concurrent 401 token refreshes across parallel requests',
+      () async {
+        var refreshCount = 0;
+        final refreshGate = Completer<String?>();
+
+        final client = MockClient((request) async {
+          if (request.headers['Authorization'] == 'Bearer expired-token') {
+            return http.Response(
+              jsonEncode({
+                'error': {'code': 'UNAUTHENTICATED', 'message': 'Expired'},
+              }),
+              401,
+            );
+          }
+          return http.Response(jsonEncode({'ok': true}), 200);
+        });
+
+        final apiClient = ApiClient(
+          baseUrl: 'http://test-api',
+          httpClient: client,
+          onRefreshToken: () {
+            refreshCount++;
+            return refreshGate.future;
+          },
+        );
+        apiClient.setAuthToken('expired-token');
+
+        final req1 = apiClient.get('/api/v1/children');
+        final req2 = apiClient.get('/api/v1/children/c1/plans');
+        await Future<void>.delayed(Duration.zero);
+
+        expect(refreshCount, 1);
+        refreshGate.complete('fresh-token');
+
+        await Future.wait([req1, req2]);
+        expect(refreshCount, 1);
+        expect(apiClient.authToken, 'fresh-token');
       },
     );
   });

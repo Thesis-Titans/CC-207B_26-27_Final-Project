@@ -6,6 +6,9 @@ const int maxNicknameLength = 50;
 // Matches invisible ASCII control characters rejected by the API.
 final RegExp _controlCharacters = RegExp(r'[\x00-\x1F\x7F]');
 
+// Matches invisible Unicode format characters (e.g. zero-width spaces) rejected by the API.
+final RegExp _invisibleFormatCharacters = RegExp(r'\p{Cf}', unicode: true);
+
 // Restricts nicknames to letters (any script), spaces, hyphens, apostrophes,
 // and periods (stricter than the backend validator for cleaner display names).
 final RegExp _allowedNickname = RegExp(r"^[\p{L}\p{M} '.-]+$", unicode: true);
@@ -24,6 +27,9 @@ String? validateNickname(String? value) {
   }
   if (_controlCharacters.hasMatch(nickname)) {
     return "Nickname can't contain line breaks or tabs";
+  }
+  if (_invisibleFormatCharacters.hasMatch(nickname)) {
+    return "Nickname can't contain hidden characters";
   }
   if (!_allowedNickname.hasMatch(nickname)) {
     return "Use letters only. Spaces, - and ' are fine.";

@@ -13,6 +13,7 @@ class AccountMenuSheet extends StatelessWidget {
     this.children = const [],
     this.activeChildId,
     this.onChildSelected,
+    this.onAddChild,
     this.onSignOut,
     this.onOpenSettings,
   });
@@ -28,6 +29,9 @@ class AccountMenuSheet extends StatelessWidget {
 
   /// Callback invoked when the caregiver selects a child from the list.
   final ValueChanged<Child>? onChildSelected;
+
+  /// Callback invoked when the caregiver chooses to add a child profile.
+  final VoidCallback? onAddChild;
 
   /// Callback invoked when the caregiver chooses to sign out.
   final VoidCallback? onSignOut;
@@ -99,7 +103,9 @@ class AccountMenuSheet extends StatelessWidget {
               _MenuAction(
                 icon: Icons.person_add_alt_1_outlined,
                 label: 'Add a child',
-                onTap: () => _openRoute(context, AppRoutes.childrenAdd),
+                onTap:
+                    onAddChild ??
+                    () => _openRoute(context, AppRoutes.childrenAdd),
               ),
               const Divider(height: AppSpacing.space16),
               _MenuAction(

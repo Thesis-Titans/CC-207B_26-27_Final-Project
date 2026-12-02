@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1043,6 +1044,195 @@ void main() {
 
         expect(find.text('Finger puppets song'), findsOneWidget);
         expect(find.text('Leaves and breeze walk'), findsOneWidget);
+      },
+    );
+
+    testWidgets('restores completed state when undo completion fails', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(800, 1200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final initialPlan = createTestPlan(
+        id: 'plan-undo-1',
+        activityId: testActivityShortIndoor.id,
+      );
+      var patchCalls = 0;
+
+      final mockClient = MockClient((request) async {
+        if (request.method == 'PATCH' && request.url.path.contains('/plans/')) {
+          patchCalls++;
+          if (patchCalls == 1) {
+            return http.Response(
+              jsonEncode({...initialPlan.toJson(), 'status': 'completed'}),
+              200,
+            );
+          }
+          return http.Response('Server Error', 500);
+        }
+        return http.Response(jsonEncode({}), 200);
+      });
+
+      await tester.pumpWidget(
+        buildTestApp(
+          TodayScreen(
+            initialState: TodayViewState.ready,
+            initialPlans: [initialPlan],
+            initialActivities: {
+              testActivityShortIndoor.id: testActivityShortIndoor,
+            },
+            activeChild: createTestChild(id: 'child-123'),
+            planService: PlanService(
+              apiClient: ApiClient(
+                baseUrl: 'http://test',
+                httpClient: mockClient,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Mark complete'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(find.text('Completed today'), findsOneWidget);
+      expect(find.text('Undo'), findsOneWidget);
+
+      await tester.tap(find.text('Undo'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(find.text('Completed today'), findsOneWidget);
+      expect(
+        find.text('Could not undo completion. Please try again.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('recovers from offline error via retry without restart', (
+      tester,
+    ) async {
+      var shouldFailNetwork = true;
+      final childMaya = createTestChild(id: 'child-123');
+
+      final mockClient = MockClient((request) async {
+        if (shouldFailNetwork) {
+          throw const SocketException('Temporary offline');
+        }
+        if (request.url.path.contains('/plans')) {
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 'p-recovered',
+                'childId': 'child-123',
+                'activityId': testActivityShortIndoor.id,
+                'scheduledDate': '2026-11-24',
+                'status': 'planned',
+                'createdAt': '2026-11-24T00:00:00.000Z',
+                'updatedAt': '2026-11-24T00:00:00.000Z',
+              },
+            ]),
+            200,
+          );
+        }
+        if (request.url.path.contains('/catalog/activities/')) {
+          return http.Response(
+            jsonEncode(testActivityShortIndoor.toJson()),
+            200,
+          );
+        }
+        return http.Response(jsonEncode({}), 200);
+      });
+
+      final apiClient = ApiClient(
+        baseUrl: 'http://test',
+        httpClient: mockClient,
+      );
+
+      await tester.pumpWidget(
+        buildTestApp(
+          TodayScreen(
+            planService: PlanService(apiClient: apiClient),
+            catalogService: CatalogService(apiClient: apiClient),
+            activeChild: childMaya,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(apiClient.isOffline, isTrue);
+      expect(find.byType(OfflineBanner), findsOneWidget);
+
+      shouldFailNetwork = false;
+      final refreshState = tester.state<RefreshIndicatorState>(
+        find.byType(RefreshIndicator),
+      );
+      final refreshFuture = refreshState.show();
+      await tester.pumpAndSettle();
+      await refreshFuture;
+
+      expect(apiClient.isOffline, isFalse);
+      expect(find.byType(OfflineBanner), findsNothing);
+      expect(find.text('Finger puppets song'), findsOneWidget);
+    });
+
+    testWidgets(
+      'ignores rapid duplicate Mark complete taps while PATCH is in flight',
+      (tester) async {
+        final patchGate = Completer<void>();
+        var patchCalls = 0;
+        final initialPlan = createTestPlan(
+          id: 'plan-dup-1',
+          activityId: testActivityShortIndoor.id,
+        );
+
+        final mockClient = MockClient((request) async {
+          if (request.method == 'PATCH' &&
+              request.url.path.contains('/plans/')) {
+            patchCalls++;
+            await patchGate.future;
+            return http.Response(
+              jsonEncode({...initialPlan.toJson(), 'status': 'completed'}),
+              200,
+            );
+          }
+          return http.Response(jsonEncode({}), 200);
+        });
+
+        await tester.pumpWidget(
+          buildTestApp(
+            TodayScreen(
+              initialState: TodayViewState.ready,
+              initialPlans: [initialPlan],
+              initialActivities: {
+                testActivityShortIndoor.id: testActivityShortIndoor,
+              },
+              activeChild: createTestChild(id: 'child-123'),
+              planService: PlanService(
+                apiClient: ApiClient(
+                  baseUrl: 'http://test',
+                  httpClient: mockClient,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Mark complete'));
+        await tester.pump();
+
+        // Simulate rapid duplicate activation before the first request finishes.
+        await tester.tap(find.byTooltip('Completed today'));
+        await tester.pump();
+        expect(patchCalls, 1);
+
+        patchGate.complete();
+        await tester.pumpAndSettle();
+        expect(patchCalls, 1);
       },
     );
   });

@@ -118,6 +118,7 @@ class ApiClient {
 
   String? _authToken;
   bool _isOffline = false;
+  Future<String?>? _refreshInFlight;
 
   /// Notifier that alerts UI listeners when [isOffline] changes.
   final ValueNotifier<bool> isOfflineNotifier = ValueNotifier<bool>(false);
@@ -206,7 +207,7 @@ class ApiClient {
     var response = await sendRequest(_headers());
 
     if (response.statusCode == 401 && isProtectedPath(path)) {
-      final newToken = await onRefreshToken?.call();
+      final newToken = await _refreshTokenOnce();
       if (newToken != null && newToken.isNotEmpty) {
         setAuthToken(newToken);
         response = await sendRequest(_headers());
@@ -217,6 +218,22 @@ class ApiClient {
     }
 
     return response;
+  }
+
+  Future<String?> _refreshTokenOnce() {
+    final existing = _refreshInFlight;
+    if (existing != null) {
+      return existing;
+    }
+    final refreshCallback = onRefreshToken;
+    if (refreshCallback == null) {
+      return Future<String?>.value(null);
+    }
+    final future = refreshCallback().whenComplete(() {
+      _refreshInFlight = null;
+    });
+    _refreshInFlight = future;
+    return future;
   }
 
   /// Sends a GET request to [path] and returns cached data when offline.
@@ -257,18 +274,18 @@ class ApiClient {
       throw TimeoutApiException(
         message: e.message ?? 'The request timed out. Please try again.',
       );
-    } on SocketException catch (e) {
+    } on SocketException {
       isOffline = true;
       if (cache.isCacheablePath(path) && cache.has(cacheKey)) {
         return cache.get(cacheKey);
       }
-      throw NoConnectionApiException(message: e.message);
-    } on http.ClientException catch (e) {
+      throw NoConnectionApiException();
+    } on http.ClientException {
       isOffline = true;
       if (cache.isCacheablePath(path) && cache.has(cacheKey)) {
         return cache.get(cacheKey);
       }
-      throw NoConnectionApiException(message: e.message);
+      throw NoConnectionApiException();
     }
   }
 
@@ -375,7 +392,15 @@ class ApiClient {
   dynamic _handleResponse(http.Response response) {
     if (response.statusCode >= 200 && response.statusCode < 300) {
       if (response.body.isEmpty) return null;
-      return jsonDecode(response.body);
+      try {
+        return jsonDecode(response.body);
+      } on FormatException {
+        throw ServerApiException(
+          statusCode: response.statusCode,
+          code: 'INVALID_RESPONSE',
+          message: 'We received an unexpected response. Please try again.',
+        );
+      }
     }
 
     String code = 'UNKNOWN_ERROR';
@@ -401,7 +426,9 @@ class ApiClient {
             const [];
       }
     } catch (_) {
-      if (response.body.isNotEmpty) message = response.body;
+      message = response.statusCode >= 500
+          ? 'The service is temporarily unavailable. Please try again.'
+          : 'An unexpected error occurred. Please try again.';
     }
 
     if (response.statusCode == 401 || response.statusCode == 403) {

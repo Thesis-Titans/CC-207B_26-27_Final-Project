@@ -57,6 +57,15 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
     });
   }
 
+  void _retryLoad() {
+    if (widget.childrenService != null) {
+      widget.childrenService!.apiClient.isOffline = false;
+    } else if (AuthScope.maybeOf(context) != null) {
+      AuthScope.apiClientOf(context).isOffline = false;
+    }
+    _load();
+  }
+
   Future<List<Child>> _fetchChildren() async {
     final given = widget.children;
     if (given != null) {
@@ -127,13 +136,13 @@ class _ChildProfileScreenState extends State<ChildProfileScreen> {
               return Center(
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.all(AppSpacing.space16),
-                  child: ChildOfflineNotice(onRetry: _load),
+                  child: ChildOfflineNotice(onRetry: _retryLoad),
                 ),
               );
             }
             return ErrorView(
               message: "Couldn't load children. Please try again.",
-              onRetry: _load,
+              onRetry: _retryLoad,
             );
           }
 

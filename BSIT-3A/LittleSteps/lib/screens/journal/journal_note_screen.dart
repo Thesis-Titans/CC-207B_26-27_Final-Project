@@ -150,6 +150,12 @@ class _JournalNoteScreenState extends State<JournalNoteScreen> {
       if (mounted) {
         _showServerErrors(error);
       }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _errorMessage = "We couldn't save your note. Please try again.",
+        );
+      }
     } finally {
       if (mounted) {
         setState(() => _saving = false);
@@ -218,6 +224,13 @@ class _JournalNoteScreenState extends State<JournalNoteScreen> {
       if (mounted) {
         setState(() => _errorMessage = error.message);
       }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () =>
+              _errorMessage = "We couldn't delete this note. Please try again.",
+        );
+      }
     } finally {
       if (mounted) {
         setState(() => _saving = false);
@@ -250,28 +263,30 @@ class _JournalNoteScreenState extends State<JournalNoteScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.surfaceCanvas,
-      appBar: AppBar(
-        title: Text(_isEditing ? 'Edit note' : 'New note'),
-        actions: [
-          if (_isEditing && !_unavailable)
-            IconButton(
-              icon: const Icon(Icons.delete_outline),
-              tooltip: 'Delete note',
-              onPressed: _saving ? null : _delete,
-            ),
-        ],
+    return PopScope(
+      canPop: !_saving,
+      child: Scaffold(
+        backgroundColor: AppColors.surfaceCanvas,
+        appBar: AppBar(
+          title: Text(_isEditing ? 'Edit note' : 'New note'),
+          actions: [
+            if (_isEditing && !_unavailable)
+              IconButton(
+                icon: const Icon(Icons.delete_outline),
+                tooltip: 'Delete note',
+                onPressed: _saving ? null : _delete,
+              ),
+          ],
+        ),
+        // Reveal nothing about a missing or unauthorized note and drop form content.
+        body: _unavailable
+            ? const EmptyStateView(
+                title: "This note isn't available",
+                message: 'It may have been removed, or it belongs to another account.',
+                icon: Icons.lock_outline,
+              )
+            : _buildForm(context),
       ),
-      // Reveal nothing about a missing or unauthorized note and drop form content.
-      body: _unavailable
-          ? const EmptyStateView(
-              title: "This note isn't available",
-              message:
-                  'It may have been removed, or it belongs to another account.',
-              icon: Icons.lock_outline,
-            )
-          : _buildForm(context),
     );
   }
 
@@ -290,7 +305,7 @@ class _JournalNoteScreenState extends State<JournalNoteScreen> {
           Align(
             alignment: Alignment.centerLeft,
             child: OutlinedButton.icon(
-              onPressed: _pickDate,
+              onPressed: _saving ? null : _pickDate,
               icon: const Icon(Icons.calendar_today, size: 18),
               label: Text(DateFormat.yMMMd().format(_date)),
               style: OutlinedButton.styleFrom(
@@ -310,6 +325,7 @@ class _JournalNoteScreenState extends State<JournalNoteScreen> {
           const SizedBox(height: AppSpacing.space16),
           TextFormField(
             controller: _contentController,
+            enabled: !_saving,
             keyboardType: TextInputType.multiline,
             minLines: 4,
             maxLines: 8,

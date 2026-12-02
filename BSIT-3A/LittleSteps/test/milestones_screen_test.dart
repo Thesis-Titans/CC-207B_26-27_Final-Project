@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:littlesteps/models/milestone.dart';
 import 'package:littlesteps/screens/milestones/milestones_screen.dart';
+import 'package:littlesteps/screens/milestones/observation_form_sheet.dart';
+import 'package:littlesteps/services/api_client.dart';
 
 import 'fixtures/sample_milestone_prompts.dart';
 
@@ -133,5 +135,140 @@ void main() {
         }
       }
     });
+
+    testWidgets(
+      'ObservationFormSheet stays open and preserves notes when save fails',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ObservationFormSheet(
+                prompt: sampleMilestonePrompts.first,
+                childId: 'child-1',
+                childName: 'Maya',
+                childAgeMonths: 14,
+                onSave: (_) async {
+                  throw NoConnectionApiException();
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.enterText(find.byType(TextField), 'Shared cups cleanly');
+        await tester.ensureVisible(find.widgetWithText(FilledButton, 'Save'));
+        await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Note what you saw'), findsOneWidget);
+        expect(find.text('Shared cups cleanly'), findsOneWidget);
+        expect(find.textContaining("Your note wasn't saved"), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'ObservationFormSheet rejects invisible control characters in notes',
+      (tester) async {
+        var saveCalled = false;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ObservationFormSheet(
+                prompt: sampleMilestonePrompts.first,
+                childId: 'child-1',
+                childName: 'Maya',
+                childAgeMonths: 14,
+                onSave: (_) async {
+                  saveCalled = true;
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.enterText(find.byType(TextField), 'Note\u200Bhidden');
+        await tester.ensureVisible(find.widgetWithText(FilledButton, 'Save'));
+        await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+        await tester.pumpAndSettle();
+
+        expect(saveCalled, isFalse);
+        expect(
+          find.text('Remove hidden characters from the note'),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'ObservationFormSheet accepts multiline notes and closes on save',
+      (tester) async {
+        MilestoneObservation? saved;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ObservationFormSheet(
+                prompt: sampleMilestonePrompts.first,
+                childId: 'child-1',
+                childName: 'Maya',
+                childAgeMonths: 14,
+                onSave: (obs) async {
+                  saved = obs;
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.enterText(find.byType(TextField), 'Line 1\nLine 2');
+        await tester.ensureVisible(find.widgetWithText(FilledButton, 'Save'));
+        await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+        await tester.pumpAndSettle();
+
+        expect(saved, isNotNull);
+        expect(saved!.notes, 'Line 1\nLine 2');
+        expect(find.text('Note what you saw'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'ObservationFormSheet preserves notes and displays API 400 error',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ObservationFormSheet(
+                prompt: sampleMilestonePrompts.first,
+                childId: 'child-1',
+                childName: 'Maya',
+                childAgeMonths: 14,
+                onSave: (_) async {
+                  throw ApiException(
+                    statusCode: 400,
+                    code: 'INVALID_INPUT',
+                    message: 'Notes must not exceed 500 characters.',
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.enterText(find.byType(TextField), 'Draft kept in sheet');
+        await tester.ensureVisible(find.widgetWithText(FilledButton, 'Save'));
+        await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Note what you saw'), findsOneWidget);
+        expect(find.text('Draft kept in sheet'), findsOneWidget);
+        expect(
+          find.text('Notes must not exceed 500 characters.'),
+          findsOneWidget,
+        );
+      },
+    );
   });
 }

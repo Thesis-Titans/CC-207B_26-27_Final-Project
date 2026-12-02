@@ -31,6 +31,9 @@ class _NoopAuthService implements AuthService {
       throw UnimplementedError();
 
   @override
+  Future<void> sendPasswordResetEmail(String email) async {}
+
+  @override
   Future<void> signOut() async {}
 }
 

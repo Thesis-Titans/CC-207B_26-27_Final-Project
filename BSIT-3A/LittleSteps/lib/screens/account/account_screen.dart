@@ -139,7 +139,7 @@ class AccountScreen extends StatelessWidget {
               subtitle: const Text('How LittleSteps protects child records.'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () {
-                Navigator.pushNamed(context, AppRoutes.register);
+                Navigator.pushNamed(context, AppRoutes.accountPrivacy);
               },
             ),
             ListTile(

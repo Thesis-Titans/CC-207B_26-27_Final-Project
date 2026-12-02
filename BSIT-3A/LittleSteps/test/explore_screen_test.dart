@@ -1,15 +1,23 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:littlesteps/models/activity.dart';
+import 'package:littlesteps/models/auth_user.dart';
+import 'package:littlesteps/models/child.dart';
 import 'package:littlesteps/screens/explore/explore_screen.dart';
 import 'package:littlesteps/services/api_client.dart';
+import 'package:littlesteps/services/auth_service.dart';
+import 'package:littlesteps/services/auth_session_state.dart';
 import 'package:littlesteps/services/catalog_service.dart';
 import 'package:littlesteps/services/local_cache.dart';
 import 'package:littlesteps/services/plan_service.dart';
 import 'package:littlesteps/theme/app_theme.dart';
+import 'package:littlesteps/widgets/auth_scope.dart';
 
 void main() {
   testWidgets('shows activity source and pending review status', (
@@ -247,6 +255,119 @@ void main() {
       expect(find.byIcon(Icons.open_in_new), findsNothing);
     },
   );
+
+  testWidgets(
+    'Add to plan ignores rapid duplicate taps and resets offline state before posting',
+    (tester) async {
+      final postGate = Completer<void>();
+      var postCalls = 0;
+
+      final apiClient = ApiClient(
+        baseUrl: 'http://test',
+        httpClient: MockClient((request) async {
+          if (request.method == 'GET' &&
+              request.url.path == '/api/v1/catalog/activities') {
+            return http.Response(
+              jsonEncode({
+                'items': [_activity().toJson()],
+              }),
+              200,
+            );
+          }
+          if (request.method == 'POST' && request.url.path.contains('/plans')) {
+            postCalls++;
+            await postGate.future;
+            return http.Response(
+              jsonEncode({
+                'id': 'plan-1',
+                'childId': 'c1',
+                'activityId': 'act-cup-tower',
+                'scheduledDate': '2026-11-24',
+                'status': 'planned',
+                'createdAt': '2026-11-24T00:00:00.000Z',
+                'updatedAt': '2026-11-24T00:00:00.000Z',
+              }),
+              201,
+            );
+          }
+          return http.Response(jsonEncode([]), 200);
+        }),
+      );
+
+      final session = AuthSessionState(authService: _TestAuthService());
+      await session.signIn(email: 'caregiver@example.com', password: 'test');
+      session.setActiveChild(
+        Child(
+          id: 'c1',
+          nickname: 'Maya',
+          ageBand: '12-23m',
+          createdAt: DateTime.utc(2026),
+          updatedAt: DateTime.utc(2026),
+        ),
+      );
+
+      tester.view.physicalSize = const Size(800, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        AuthScope(
+          sessionState: session,
+          apiClient: apiClient,
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: Scaffold(
+              body: ExploreScreen(
+                catalogService: CatalogService(apiClient: apiClient),
+                planService: PlanService(apiClient: apiClient),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      apiClient.isOffline = true;
+      final addBtn = find.text("Add to today's plan");
+      await tester.ensureVisible(addBtn);
+      await tester.tap(addBtn);
+      await tester.pump();
+      await tester.tap(addBtn);
+      await tester.pump();
+
+      expect(apiClient.isOffline, isFalse);
+      expect(postCalls, 1);
+
+      postGate.complete();
+      await tester.pumpAndSettle();
+      expect(find.text("Added to today's plan"), findsOneWidget);
+    },
+  );
+}
+
+class _TestAuthService implements AuthService {
+  @override
+  Future<AuthUser> refreshToken(String refreshToken) =>
+      throw UnimplementedError();
+
+  @override
+  Future<void> sendPasswordResetEmail(String email) async {}
+
+  @override
+  Future<AuthUser> signInWithEmailAndPassword({
+    required String email,
+    required String password,
+  }) async => AuthUser(id: 'u1', email: email, idToken: 'token');
+
+  @override
+  Future<void> signOut() async {}
+
+  @override
+  Future<AuthUser> signUpWithEmailAndPassword({
+    required String email,
+    required String password,
+  }) => throw UnimplementedError();
 }
 
 Future<void> _pumpExplore(

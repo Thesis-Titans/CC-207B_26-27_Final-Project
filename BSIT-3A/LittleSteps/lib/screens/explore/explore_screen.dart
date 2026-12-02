@@ -84,6 +84,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
   final TextEditingController _searchController = TextEditingController();
   int _requestNumber = 0;
   String? _lastChildId;
+  final Set<String> _addingActivityIds = <String>{};
 
   @override
   void initState() {
@@ -256,6 +257,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
   }
 
   Future<void> _addToPlan(Activity activity) async {
+    if (_addingActivityIds.contains(activity.id)) return;
     final session = AuthScope.maybeOf(context);
     if (session == null || !session.isAuthenticated) {
       Navigator.pushNamed(context, AppRoutes.signIn);
@@ -284,6 +286,8 @@ class _ExploreScreenState extends State<ExploreScreen> {
                 : 'Material adaptation',
           )
         : null;
+    _addingActivityIds.add(activity.id);
+    _planService.apiClient.isOffline = false;
     try {
       await _planService.addActivityToPlan(
         childId: child.id,
@@ -303,6 +307,8 @@ class _ExploreScreenState extends State<ExploreScreen> {
           content: Text(formatPlanErrorMessage(error, subject: 'the activity')),
         ),
       );
+    } finally {
+      _addingActivityIds.remove(activity.id);
     }
   }
 

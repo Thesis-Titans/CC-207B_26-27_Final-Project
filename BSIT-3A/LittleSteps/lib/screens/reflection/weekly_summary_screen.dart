@@ -80,6 +80,7 @@ class _WeeklySummaryScreenState extends State<WeeklySummaryScreen> {
   late Map<String, WeeklySummary> _summaries;
   String? _lastChildId;
   bool _initialLoadStarted = false;
+  int _loadRequestId = 0;
 
   ApiClient _resolveApiClient() {
     return widget.summaryService?.apiClient ??
@@ -231,13 +232,19 @@ class _WeeklySummaryScreenState extends State<WeeklySummaryScreen> {
       return;
     }
 
+    final requestId = ++_loadRequestId;
+
     try {
       final apiClient = _resolveApiClient();
       final summary = await _resolveSummaryService().getWeeklySummary(
         targetChildId,
         week: weekId,
       );
-      if (!mounted || targetChildId != _lastChildId) return;
+      if (!mounted ||
+          targetChildId != _lastChildId ||
+          requestId != _loadRequestId) {
+        return;
+      }
 
       final updatedSummaries = Map<String, WeeklySummary>.from(_summaries)
         ..[summary.id] = summary;
@@ -261,7 +268,11 @@ class _WeeklySummaryScreenState extends State<WeeklySummaryScreen> {
         }
       } catch (_) {}
 
-      if (!mounted || targetChildId != _lastChildId) return;
+      if (!mounted ||
+          targetChildId != _lastChildId ||
+          requestId != _loadRequestId) {
+        return;
+      }
 
       final sortedKeys = updatedSummaries.keys.toList()
         ..sort((a, b) => b.compareTo(a));
@@ -275,21 +286,43 @@ class _WeeklySummaryScreenState extends State<WeeklySummaryScreen> {
         _currentState = WeeklySummaryViewState.ready;
       });
     } on NoConnectionApiException {
-      if (!mounted || targetChildId != _lastChildId) return;
+      if (!mounted ||
+          targetChildId != _lastChildId ||
+          requestId != _loadRequestId) {
+        return;
+      }
       if (silent && _currentState == WeeklySummaryViewState.ready) return;
       setState(() => _currentState = WeeklySummaryViewState.offline);
     } on TimeoutApiException {
-      if (!mounted || targetChildId != _lastChildId) return;
+      if (!mounted ||
+          targetChildId != _lastChildId ||
+          requestId != _loadRequestId) {
+        return;
+      }
       if (silent && _currentState == WeeklySummaryViewState.ready) return;
       setState(() => _currentState = WeeklySummaryViewState.offline);
     } catch (_) {
-      if (!mounted || targetChildId != _lastChildId) return;
+      if (!mounted ||
+          targetChildId != _lastChildId ||
+          requestId != _loadRequestId) {
+        return;
+      }
       if (silent && _currentState == WeeklySummaryViewState.ready) return;
       setState(() => _currentState = WeeklySummaryViewState.error);
     }
   }
 
   WeeklySummary? get _currentSummary => _summaries[_selectedWeekId];
+
+  Future<void> _retryLoad() async {
+    if (widget.summaries != null) {
+      setState(() => _currentState = WeeklySummaryViewState.ready);
+      return;
+    }
+    _resolveApiClient().isOffline = false;
+    setState(() => _currentState = WeeklySummaryViewState.loading);
+    await _loadWeeklySummary(_selectedWeekId.isEmpty ? null : _selectedWeekId);
+  }
 
   void _showWeekPicker() {
     showModalBottomSheet<void>(
@@ -340,15 +373,9 @@ class _WeeklySummaryScreenState extends State<WeeklySummaryScreen> {
           if (_currentState == WeeklySummaryViewState.loading)
             const WeeklySummaryLoadingView()
           else if (_currentState == WeeklySummaryViewState.error)
-            WeeklySummaryErrorCard(
-              onRetry: () =>
-                  setState(() => _currentState = WeeklySummaryViewState.ready),
-            )
+            WeeklySummaryErrorCard(onRetry: _retryLoad)
           else if (_currentState == WeeklySummaryViewState.offline) ...[
-            WeeklySummaryOfflineBanner(
-              onRetry: () =>
-                  setState(() => _currentState = WeeklySummaryViewState.ready),
-            ),
+            WeeklySummaryOfflineBanner(onRetry: _retryLoad),
             if (currentSummary != null && !currentSummary.isEmptyWeek)
               WeeklySummaryPopulatedView(
                 childName: _childName,

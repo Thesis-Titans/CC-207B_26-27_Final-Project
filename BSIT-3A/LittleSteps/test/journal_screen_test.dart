@@ -1,5 +1,10 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:littlesteps/models/auth_user.dart';
 import 'package:littlesteps/models/child.dart';
 import 'package:littlesteps/models/journal_entry.dart';
@@ -32,6 +37,9 @@ class _FakeJournalService extends JournalService {
 
   /// When set, saving a note throws this instead of saving it.
   Object? saveError;
+
+  /// When set, deleting a note throws this instead of removing it.
+  Object? deleteError;
 
   /// Whether [deleteJournalEntry] was called, so a test can check that
   /// Cancel keeps the note and Delete removes it.
@@ -86,6 +94,7 @@ class _FakeJournalService extends JournalService {
     required String childId,
     required String entryId,
   }) async {
+    if (deleteError != null) throw deleteError!;
     deleted = true;
     entries.removeWhere((entry) => entry.id == entryId);
   }
@@ -131,6 +140,9 @@ class _FakeAuthService implements AuthService {
   }
 
   @override
+  Future<void> sendPasswordResetEmail(String email) async {}
+
+  @override
   Future<void> signOut() async {}
 }
 
@@ -153,10 +165,7 @@ JournalEntry _entry({
 /// Signs in a caregiver, makes Mia the active child, and shows the
 /// journal tab using [service]. It does not wait for the notes to load,
 /// so a test can check the loading state first.
-Future<void> _pumpJournal(
-  WidgetTester tester,
-  _FakeJournalService service,
-) async {
+Future<void> _pumpJournal(WidgetTester tester, JournalService service) async {
   final sessionState = AuthSessionState(authService: _FakeAuthService());
   await sessionState.signIn(
     email: 'caregiver@example.com',
@@ -409,4 +418,113 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('Save note'), findsOneWidget);
   });
+
+  testWidgets('recovers from offline failure when Try again is tapped', (
+    tester,
+  ) async {
+    var shouldFailNetwork = true;
+    final mockClient = MockClient((request) async {
+      if (shouldFailNetwork) {
+        throw const SocketException('Offline');
+      }
+      return http.Response(
+        jsonEncode([
+          {
+            'id': 'n-recovered',
+            'childId': 'child-1',
+            'entryDate': '2026-11-14',
+            'content': 'Recovered note after reconnect.',
+            'createdAt': '2026-11-14T10:00:00.000Z',
+            'updatedAt': '2026-11-14T10:00:00.000Z',
+          },
+        ]),
+        200,
+      );
+    });
+
+    final apiClient = ApiClient(baseUrl: 'http://test', httpClient: mockClient);
+    final service = JournalService(apiClient: apiClient);
+
+    await _pumpJournal(tester, service);
+    await tester.pumpAndSettle();
+
+    expect(apiClient.isOffline, isTrue);
+    expect(
+      find.text('Your notes will show when you reconnect.'),
+      findsOneWidget,
+    );
+
+    shouldFailNetwork = false;
+    await _tap(tester, find.text('Try again'));
+    await tester.pumpAndSettle();
+
+    expect(apiClient.isOffline, isFalse);
+    expect(find.text('Recovered note after reconnect.'), findsOneWidget);
+  });
+
+  testWidgets(
+    'JournalScreen shows empty child prompt when activeChild is null',
+    (tester) async {
+      final sessionState = AuthSessionState(authService: _FakeAuthService());
+      await sessionState.signIn(
+        email: 'caregiver@example.com',
+        password: 'password123',
+      );
+      final apiClient = ApiClient(baseUrl: 'http://test');
+
+      await tester.pumpWidget(
+        AuthScope(
+          sessionState: sessionState,
+          apiClient: apiClient,
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: Scaffold(
+              body: JournalScreen(
+                journalService: _FakeJournalService(entries: [cupsNote]),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('No child profile selected'), findsOneWidget);
+      expect(find.text('Loading notes...'), findsNothing);
+      expect(find.text('New note'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'JournalNoteScreen shows calm fallback errors and preserves draft on unexpected save or delete failures',
+    (tester) async {
+      final service = _FakeJournalService(entries: [cupsNote])
+        ..saveError = StateError('Unexpected save failure')
+        ..deleteError = StateError('Unexpected delete failure');
+
+      await _pumpJournal(tester, service);
+      await tester.pumpAndSettle();
+
+      await _tap(tester, find.text('Mia stacked four cups.'));
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'What did you notice?'),
+        'Kept edited draft.',
+      );
+      await _tap(tester, find.text('Save note'));
+
+      expect(
+        find.text("We couldn't save your note. Please try again."),
+        findsOneWidget,
+      );
+      expect(find.text('Kept edited draft.'), findsOneWidget);
+
+      await _tap(tester, find.byTooltip('Delete note'));
+      await _tap(tester, find.text('Delete'));
+
+      expect(
+        find.text("We couldn't delete this note. Please try again."),
+        findsOneWidget,
+      );
+      expect(find.text('Edit note'), findsOneWidget);
+    },
+  );
 }
