@@ -12,6 +12,8 @@ class RhymesShelf extends StatelessWidget {
     required this.childNickname,
     required this.onShowDetails,
     required this.onScheduleRhyme,
+    this.plannedActivityIds = const <String>{},
+    this.schedulingActivityIds = const <String>{},
   });
 
   /// Rhymes fetched from the catalog API and rendered on the shelf.
@@ -25,6 +27,12 @@ class RhymesShelf extends StatelessWidget {
 
   /// Callback invoked when the caregiver adds a rhyme to today's plan.
   final ValueChanged<PhilippineRhyme> onScheduleRhyme;
+
+  /// Activity IDs already scheduled in today's plan for the active child.
+  final Set<String> plannedActivityIds;
+
+  /// Activity IDs whose add-to-plan request is currently in flight.
+  final Set<String> schedulingActivityIds;
 
   @override
   Widget build(BuildContext context) {
@@ -44,6 +52,8 @@ class RhymesShelf extends StatelessWidget {
         ...rhymes.map(
           (rhyme) => _RhymeCard(
             rhyme: rhyme,
+            isAdded: plannedActivityIds.contains(rhyme.id),
+            isScheduling: schedulingActivityIds.contains(rhyme.id),
             onShowDetails: () => onShowDetails(rhyme),
             onScheduleRhyme: () => onScheduleRhyme(rhyme),
           ),
@@ -56,11 +66,15 @@ class RhymesShelf extends StatelessWidget {
 class _RhymeCard extends StatelessWidget {
   const _RhymeCard({
     required this.rhyme,
+    required this.isAdded,
+    required this.isScheduling,
     required this.onShowDetails,
     required this.onScheduleRhyme,
   });
 
   final PhilippineRhyme rhyme;
+  final bool isAdded;
+  final bool isScheduling;
   final VoidCallback onShowDetails;
   final VoidCallback onScheduleRhyme;
 
@@ -168,15 +182,25 @@ class _RhymeCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: AppSpacing.space12),
-                OutlinedButton(
-                  onPressed: onScheduleRhyme,
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.forest,
-                    minimumSize: const Size.fromHeight(
-                      AppSizes.touchTargetSecondary,
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  excludeFromSemantics: true,
+                  onTap: (isAdded || isScheduling) ? () {} : null,
+                  child: OutlinedButton.icon(
+                    onPressed: (isAdded || isScheduling)
+                        ? null
+                        : onScheduleRhyme,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.forest,
+                      minimumSize: const Size.fromHeight(
+                        AppSizes.touchTargetSecondary,
+                      ),
+                    ),
+                    icon: Icon(isAdded ? Icons.check : Icons.add, size: 18),
+                    label: Text(
+                      isAdded ? "Added to today's plan" : "Add to today's plan",
                     ),
                   ),
-                  child: const Text("Add to today's plan"),
                 ),
               ],
             ),

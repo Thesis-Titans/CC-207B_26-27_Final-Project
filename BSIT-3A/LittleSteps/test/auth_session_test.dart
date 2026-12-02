@@ -181,5 +181,49 @@ void main() {
       expect(results, ['deduped-token', 'deduped-token']);
       expect(authService.refreshCalls, 1);
     });
+
+    test(
+      'tracks planned activity IDs per child and date and clears on signOut',
+      () async {
+        await sessionState.signIn(
+          email: 'caregiver@example.com',
+          password: 'pass',
+        );
+        expect(sessionState.hasLoadedTodayPlans('c1', '2026-12-02'), isFalse);
+
+        sessionState.setTodayPlannedActivityIds('c1', '2026-12-02', ['act-1']);
+        expect(sessionState.hasLoadedTodayPlans('c1', '2026-12-02'), isTrue);
+        expect(
+          sessionState.isActivityPlannedToday('c1', 'act-1', '2026-12-02'),
+          isTrue,
+        );
+        expect(
+          sessionState.isActivityPlannedToday('c2', 'act-1', '2026-12-02'),
+          isFalse,
+        );
+        expect(
+          sessionState.isActivityPlannedToday('c1', 'act-1', '2026-12-03'),
+          isFalse,
+        );
+
+        sessionState.markActivityPlannedToday('c1', '2026-12-02', 'rhyme-lobo');
+        expect(sessionState.todayPlannedActivityIds('c1', '2026-12-02'), {
+          'act-1',
+          'rhyme-lobo',
+        });
+
+        sessionState.unmarkActivityPlannedToday('c1', '2026-12-02', 'act-1');
+        expect(sessionState.todayPlannedActivityIds('c1', '2026-12-02'), {
+          'rhyme-lobo',
+        });
+
+        await sessionState.signOut();
+        expect(sessionState.hasLoadedTodayPlans('c1', '2026-12-02'), isFalse);
+        expect(
+          sessionState.isActivityPlannedToday('c1', 'rhyme-lobo', '2026-12-02'),
+          isFalse,
+        );
+      },
+    );
   });
 }

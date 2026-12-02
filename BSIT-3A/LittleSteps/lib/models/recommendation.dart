@@ -226,8 +226,19 @@ class AdaptedActivity {
     final minutes =
         durationMinutes ??
         (adjustment == ActivityAdjustments.shorter ? 5 : base.durationMinutes);
+    final adjustmentSlug = adjustment
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+        .replaceAll(RegExp(r'-+'), '-')
+        .replaceAll(RegExp(r'^-|-$'), '');
+    final rawId = adjustmentSlug.isEmpty
+        ? 'custom-adapt-${base.id}'
+        : 'custom-adapt-${base.id}-$adjustmentSlug';
+    final sanitizedId = rawId.length <= 64
+        ? rawId
+        : rawId.substring(0, 64).replaceAll(RegExp(r'-+$'), '');
     return Activity(
-      id: 'custom-adapt-${base.id}',
+      id: sanitizedId,
       title: adaptedTitle,
       type: 'custom',
       language: base.language,

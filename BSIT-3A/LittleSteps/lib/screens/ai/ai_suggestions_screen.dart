@@ -127,14 +127,27 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen> {
     super.didChangeDependencies();
     // Sync age band only when the active child changes so manual edits survive rebuilds.
     final activeChild = _effectiveChild;
-    if (widget.initialChild == null && activeChild?.id != _lastChildId) {
+    final childChanged =
+        widget.initialChild == null && activeChild?.id != _lastChildId;
+    if (childChanged) {
       _lastChildId = activeChild?.id;
+      _addedActivityIds.clear();
       if (activeChild != null) {
         _ageBand = activeChild.ageBand;
       }
     }
 
     final session = AuthScope.maybeOf(context);
+    final childId = activeChild?.id ?? widget.initialChild?.id;
+    if (session != null && childId != null) {
+      final sessionIds = session.todayPlannedActivityIds(
+        childId,
+        todayIsoDate(),
+      );
+      if (sessionIds.isNotEmpty) {
+        _addedActivityIds.addAll(sessionIds);
+      }
+    }
     final weatherLocation = session != null
         ? session.weatherLocation
         : WeatherLocation.iloiloCity;
@@ -338,15 +351,19 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen> {
         widget.apiClient != null ||
         (session?.isAuthenticated ?? false);
     if (childId == null || !canFetch) return;
+    final today = todayIsoDate();
 
     try {
-      final plans = await _resolvePlanService().getPlans(
-        childId,
-        date: todayIsoDate(),
-      );
+      final plans = await _resolvePlanService().getPlans(childId, date: today);
       if (!mounted) return;
+      final plannedIds = plans
+          .where((p) => p.status != PlanItem.statusSkipped)
+          .map((p) => p.activityId)
+          .toList();
+      AuthScope.maybeOf(context)
+          ?.setTodayPlannedActivityIds(childId, today, plannedIds);
       setState(() {
-        _addedActivityIds.addAll(plans.map((p) => p.activityId));
+        _addedActivityIds.addAll(plannedIds);
       });
     } catch (_) {}
   }
@@ -380,11 +397,21 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen> {
     );
   }
 
+  bool _isSuggestionAdded(Recommendation item) {
+    final planActivityId = _planActivityId(item);
+    if (_addedActivityIds.contains(planActivityId)) return true;
+    final childId = _effectiveChild?.id ?? widget.initialChild?.id;
+    if (childId == null) return false;
+    return AuthScope.maybeOf(context)
+            ?.isActivityPlannedToday(childId, planActivityId, todayIsoDate()) ??
+        false;
+  }
+
   Future<void> _addToPlan(Recommendation item) async {
     final childId = _effectiveChild?.id ?? widget.initialChild?.id;
     final planActivityId = _planActivityId(item);
     if (childId == null ||
-        _addedActivityIds.contains(planActivityId) ||
+        _isSuggestionAdded(item) ||
         _addingActivityIds.contains(planActivityId)) {
       return;
     }
@@ -392,15 +419,18 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen> {
     _addingActivityIds.add(planActivityId);
     final service = _resolvePlanService();
     service.apiClient.isOffline = false;
+    final today = todayIsoDate();
     try {
       await service.addActivityToPlan(
         childId: childId,
         activityId: planActivityId,
-        scheduledDate: todayIsoDate(),
+        scheduledDate: today,
         durationMinutes: item.activity?.durationMinutes,
         customActivity: _customSnapshotFor(item),
       );
       if (!mounted) return;
+      AuthScope.maybeOf(context)
+          ?.markActivityPlannedToday(childId, today, planActivityId);
       setState(() => _addedActivityIds.add(planActivityId));
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -425,7 +455,7 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen> {
     final childId = _effectiveChild?.id ?? widget.initialChild?.id;
     if (childId == null || _isAddingAll) return;
     final pending = suggestions
-        .where((item) => !_addedActivityIds.contains(_planActivityId(item)))
+        .where((item) => !_isSuggestionAdded(item))
         .toList();
     if (pending.isEmpty) return;
 
@@ -433,6 +463,7 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen> {
     final today = todayIsoDate();
     final service = _resolvePlanService();
     service.apiClient.isOffline = false;
+    final session = AuthScope.maybeOf(context);
     var addedCount = 0;
     Object? lastError;
 
@@ -447,6 +478,7 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen> {
           customActivity: _customSnapshotFor(item),
         );
         addedCount++;
+        session?.markActivityPlannedToday(childId, today, planActivityId);
         if (mounted) {
           setState(() => _addedActivityIds.add(planActivityId));
         }
@@ -468,12 +500,21 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen> {
   }
 
   void _resetToForm() {
+    final childId = _effectiveChild?.id ?? widget.initialChild?.id;
+    final sessionIds = childId != null
+        ? AuthScope.maybeOf(context)
+              ?.todayPlannedActivityIds(childId, todayIsoDate())
+        : null;
     setState(() {
       _response = null;
       _sessionExpired = false;
       _rateLimitMessage = null;
       _fallbackNotice = null;
-      _addedActivityIds.clear();
+      if (sessionIds != null) {
+        _addedActivityIds
+          ..clear()
+          ..addAll(sessionIds);
+      }
     });
   }
 
@@ -516,8 +557,7 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen> {
                     isAddingAll: _isAddingAll,
                     rateLimitMessage: _rateLimitMessage,
                     fallbackNotice: _fallbackNotice,
-                    isAlreadyAdded: (item) =>
-                        _addedActivityIds.contains(_planActivityId(item)),
+                    isAlreadyAdded: _isSuggestionAdded,
                     onAddToPlan: _addToPlan,
                     onAddAll: () => _addAllToPlan(response.suggestions),
                     onRetry: _submitRequest,

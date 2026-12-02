@@ -10,6 +10,7 @@ import 'package:littlesteps/models/activity.dart';
 import 'package:littlesteps/models/auth_user.dart';
 import 'package:littlesteps/models/child.dart';
 import 'package:littlesteps/screens/explore/explore_screen.dart';
+import 'package:littlesteps/screens/explore/widgets/explore_activity_card.dart';
 import 'package:littlesteps/services/api_client.dart';
 import 'package:littlesteps/services/auth_service.dart';
 import 'package:littlesteps/services/auth_session_state.dart';
@@ -341,7 +342,20 @@ void main() {
 
       postGate.complete();
       await tester.pumpAndSettle();
-      expect(find.text("Added to today's plan"), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(SnackBar),
+          matching: find.text("Added to today's plan"),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(ExploreActivityCard),
+          matching: find.text("Added to today's plan"),
+        ),
+        findsOneWidget,
+      );
     },
   );
 }
