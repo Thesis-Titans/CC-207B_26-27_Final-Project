@@ -45,6 +45,7 @@ class StorybooksSection extends StatefulWidget {
     this.activeChild,
     this.selectedShelf = BookshelfShelf.openLibrary,
     this.isOffline = false,
+    this.plannedActivityIds = const <String>{},
     this.onShelfSelected,
     this.onSavedCountChanged,
     this.onPlanActivity,
@@ -71,6 +72,9 @@ class StorybooksSection extends StatefulWidget {
   /// Whether the parent screen is currently offline.
   final bool isOffline;
 
+  /// Activity IDs already scheduled in today's plan for the active child.
+  final Set<String> plannedActivityIds;
+
   /// Callback invoked when the caregiver switches bookshelf tabs.
   final ValueChanged<BookshelfShelf>? onShelfSelected;
 
@@ -78,7 +82,7 @@ class StorybooksSection extends StatefulWidget {
   final ValueChanged<int>? onSavedCountChanged;
 
   /// Callback invoked when a story or rhyme activity is added to today's plan.
-  final void Function(Activity activity)? onPlanActivity;
+  final FutureOr<void> Function(Activity activity)? onPlanActivity;
 
   @override
   State<StorybooksSection> createState() => _StorybooksSectionState();
@@ -111,6 +115,8 @@ class _StorybooksSectionState extends State<StorybooksSection> {
   List<SavedBook> _savedBooks = [];
   final Set<String> _pendingSaves = {};
   final Set<String> _schedulingActivityIds = {};
+  final Set<String> _localPlannedActivityIds = {};
+  bool _hydratingTodayPlans = false;
   int _booksRequestId = 0;
   int _savedRequestId = 0;
   bool _isLoadingPlayIdea = false;
@@ -152,7 +158,18 @@ class _StorybooksSectionState extends State<StorybooksSection> {
     final childId = widget.activeChild?.id;
     if (_lastLoadedChildId != childId) {
       _lastLoadedChildId = childId;
+      _localPlannedActivityIds.clear();
       _loadSavedBooks();
+    }
+    final session = AuthScope.maybeOf(context);
+    if (session != null &&
+        session.isAuthenticated &&
+        childId != null &&
+        !session.hasLoadedTodayPlans(childId, todayIsoDate()) &&
+        !_hydratingTodayPlans) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_hydrateTodayPlans(childId));
+      });
     }
   }
 
@@ -161,8 +178,55 @@ class _StorybooksSectionState extends State<StorybooksSection> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.activeChild?.id != widget.activeChild?.id) {
       _lastLoadedChildId = widget.activeChild?.id;
+      _localPlannedActivityIds.clear();
       _loadSavedBooks();
     }
+  }
+
+  Future<void> _hydrateTodayPlans(String childId) async {
+    if (_hydratingTodayPlans) return;
+    final session = AuthScope.maybeOf(context);
+    final today = todayIsoDate();
+    if (session == null ||
+        !session.isAuthenticated ||
+        session.hasLoadedTodayPlans(childId, today)) {
+      return;
+    }
+    final service = _resolvePlanService();
+    if (service.apiClient.isOffline) return;
+    _hydratingTodayPlans = true;
+    try {
+      final plans = await service.getPlans(childId, date: today);
+      if (!mounted || widget.activeChild?.id != childId) return;
+      session.setTodayPlannedActivityIds(
+        childId,
+        today,
+        plans
+            .where((plan) => plan.status != PlanItem.statusSkipped)
+            .map((plan) => plan.activityId),
+      );
+    } catch (_) {
+      // Keep storybooks and rhymes usable when today's plan check cannot complete.
+    } finally {
+      _hydratingTodayPlans = false;
+    }
+  }
+
+  Set<String> _effectivePlannedIds() {
+    final childId = widget.activeChild?.id;
+    final sessionIds = childId != null
+        ? AuthScope.maybeOf(context)
+              ?.todayPlannedActivityIds(childId, todayIsoDate())
+        : null;
+    return <String>{
+      ...widget.plannedActivityIds,
+      ...?sessionIds,
+      ..._localPlannedActivityIds,
+    };
+  }
+
+  bool _isPlannedToday(String activityId) {
+    return _effectivePlannedIds().contains(activityId);
   }
 
   @override
@@ -431,6 +495,14 @@ class _StorybooksSectionState extends State<StorybooksSection> {
 
     if (!mounted) return;
 
+    final companionActivity = PlayCompanionDialog(
+      book: book,
+      ideaTitle: ideaTitle,
+      domain: domain,
+      instructions: instructions,
+      safetyNotice: safetyNotice,
+    ).toActivity(childNickname: widget.activeChild?.nickname);
+
     final dialog = PlayCompanionDialog(
       book: book,
       ideaTitle: ideaTitle,
@@ -438,19 +510,13 @@ class _StorybooksSectionState extends State<StorybooksSection> {
       instructions: instructions,
       safetyNotice: safetyNotice,
       badge: badge,
+      isAdded: _isPlannedToday(companionActivity.id),
       onAddToPlan: () async {
         Navigator.of(context).pop();
-        final activity = PlayCompanionDialog(
-          book: book,
-          ideaTitle: ideaTitle,
-          domain: domain,
-          instructions: instructions,
-          safetyNotice: safetyNotice,
-        ).toActivity(childNickname: widget.activeChild?.nickname);
         await _scheduleActivity(
-          activity,
+          companionActivity,
           sourceLabel: 'Storybook companion',
-          snackbarTitle: activity.title,
+          snackbarTitle: companionActivity.title,
           missingChildMessage:
               'Please select a child profile to schedule activities.',
         );
@@ -478,9 +544,12 @@ class _StorybooksSectionState extends State<StorybooksSection> {
     required String snackbarTitle,
     required String missingChildMessage,
   }) async {
-    if (_schedulingActivityIds.contains(activity.id)) return;
+    if (_schedulingActivityIds.contains(activity.id) ||
+        _isPlannedToday(activity.id)) {
+      return;
+    }
     if (widget.onPlanActivity != null) {
-      widget.onPlanActivity!(activity);
+      await widget.onPlanActivity!(activity);
       return;
     }
 
@@ -491,25 +560,28 @@ class _StorybooksSectionState extends State<StorybooksSection> {
       return;
     }
 
-    _schedulingActivityIds.add(activity.id);
+    setState(() => _schedulingActivityIds.add(activity.id));
     final service = _resolvePlanService();
     service.apiClient.isOffline = false;
+    final today = todayIsoDate();
     try {
       await service.addActivityToPlan(
         childId: childId,
         activityId: activity.id,
-        scheduledDate: todayIsoDate(),
+        scheduledDate: today,
         durationMinutes: activity.durationMinutes,
         customActivity: CustomPlanActivity.fromActivity(
           activity,
           sourceLabel: sourceLabel,
         ),
       );
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Added "$snackbarTitle" to today\'s plan!')),
-        );
-      }
+      if (!mounted) return;
+      AuthScope.maybeOf(context)
+          ?.markActivityPlannedToday(childId, today, activity.id);
+      setState(() => _localPlannedActivityIds.add(activity.id));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Added "$snackbarTitle" to today\'s plan!')),
+      );
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -517,7 +589,11 @@ class _StorybooksSectionState extends State<StorybooksSection> {
         );
       }
     } finally {
-      _schedulingActivityIds.remove(activity.id);
+      if (mounted) {
+        setState(() => _schedulingActivityIds.remove(activity.id));
+      } else {
+        _schedulingActivityIds.remove(activity.id);
+      }
     }
   }
 
@@ -526,6 +602,7 @@ class _StorybooksSectionState extends State<StorybooksSection> {
       context: context,
       builder: (_) => RhymeDetailsDialog(
         rhyme: rhyme,
+        isAdded: _isPlannedToday(rhyme.id),
         onSchedule: () => _scheduleRhyme(rhyme),
       ),
     );
@@ -559,6 +636,8 @@ class _StorybooksSectionState extends State<StorybooksSection> {
     return RhymesShelf(
       rhymes: _rhymes,
       childNickname: widget.activeChild?.nickname ?? 'your child',
+      plannedActivityIds: _effectivePlannedIds(),
+      schedulingActivityIds: _schedulingActivityIds,
       onShowDetails: _showRhymeDetails,
       onScheduleRhyme: _scheduleRhyme,
     );

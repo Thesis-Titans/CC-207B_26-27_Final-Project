@@ -24,6 +24,73 @@ class AuthSessionState extends ChangeNotifier {
   String? _unsavedDraft;
   WeatherLocation? _weatherLocation = WeatherLocation.iloiloCity;
   Future<String?>? _refreshInFlight;
+  final Map<String, Set<String>> _todayPlannedActivityIds =
+      <String, Set<String>>{};
+  final Set<String> _loadedTodayPlanKeys = <String>{};
+
+  String _todayPlanKey(String childId, String date) => '$childId|$date';
+
+  /// Returns an unmodifiable set of activity IDs scheduled for [childId] on [date].
+  Set<String> todayPlannedActivityIds(String childId, String date) {
+    final ids = _todayPlannedActivityIds[_todayPlanKey(childId, date)];
+    return ids == null ? const <String>{} : Set.unmodifiable(ids);
+  }
+
+  /// Whether [activityId] is already scheduled for [childId] on [date].
+  bool isActivityPlannedToday(String childId, String activityId, String date) {
+    final ids = _todayPlannedActivityIds[_todayPlanKey(childId, date)];
+    return ids != null && ids.contains(activityId);
+  }
+
+  /// Whether today's plan IDs for [childId] on [date] have been hydrated.
+  bool hasLoadedTodayPlans(String childId, String date) {
+    return _loadedTodayPlanKeys.contains(_todayPlanKey(childId, date));
+  }
+
+  /// Replaces the tracked scheduled activity IDs for [childId] on [date].
+  void setTodayPlannedActivityIds(
+    String childId,
+    String date,
+    Iterable<String> activityIds,
+  ) {
+    final key = _todayPlanKey(childId, date);
+    final next = Set<String>.from(activityIds);
+    final previous = _todayPlannedActivityIds[key];
+    final wasLoaded = _loadedTodayPlanKeys.contains(key);
+    _loadedTodayPlanKeys.add(key);
+    if (wasLoaded && previous != null && setEquals(previous, next)) {
+      return;
+    }
+    _todayPlannedActivityIds[key] = next;
+    notifyListeners();
+  }
+
+  /// Records [activityId] as scheduled for [childId] on [date].
+  void markActivityPlannedToday(
+    String childId,
+    String date,
+    String activityId,
+  ) {
+    final key = _todayPlanKey(childId, date);
+    final ids = _todayPlannedActivityIds.putIfAbsent(key, () => <String>{});
+    _loadedTodayPlanKeys.add(key);
+    if (ids.add(activityId)) {
+      notifyListeners();
+    }
+  }
+
+  /// Removes [activityId] from the tracked schedule for [childId] on [date].
+  void unmarkActivityPlannedToday(
+    String childId,
+    String date,
+    String activityId,
+  ) {
+    final key = _todayPlanKey(childId, date);
+    final ids = _todayPlannedActivityIds[key];
+    if (ids != null && ids.remove(activityId)) {
+      notifyListeners();
+    }
+  }
 
   /// Currently signed-in caregiver user, or `null` if unauthenticated.
   AuthUser? get currentUser => _currentUser;
@@ -133,6 +200,8 @@ class AuthSessionState extends ChangeNotifier {
   void handleSessionExpired() {
     _currentUser = null;
     _activeChild = null;
+    _todayPlannedActivityIds.clear();
+    _loadedTodayPlanKeys.clear();
     onClearCache?.call();
     notifyListeners();
   }
@@ -150,6 +219,8 @@ class AuthSessionState extends ChangeNotifier {
       _currentUser = null;
       _activeChild = null;
       _unsavedDraft = null;
+      _todayPlannedActivityIds.clear();
+      _loadedTodayPlanKeys.clear();
       onClearCache?.call();
       notifyListeners();
     }

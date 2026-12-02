@@ -5,9 +5,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:littlesteps/models/auth_user.dart';
 import 'package:littlesteps/models/child.dart';
 import 'package:littlesteps/screens/ai/ai_suggestions_screen.dart';
 import 'package:littlesteps/services/api_client.dart';
+import 'package:littlesteps/services/auth_service.dart';
+import 'package:littlesteps/services/auth_session_state.dart';
+import 'package:littlesteps/services/plan_service.dart';
+import 'package:littlesteps/widgets/auth_scope.dart';
 
 void main() {
   final testChild = Child(
@@ -975,4 +980,173 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'preserves Added state across Edit preferences and skips already planned items in Add all',
+    (tester) async {
+      configureViewport(tester);
+      final postedActivityIds = <String>[];
+
+      final client = MockClient((request) async {
+        final path = request.url.path;
+        if (path == '/api/v1/ai/recommendations' && request.method == 'POST') {
+          return http.Response(
+            jsonEncode({
+              'suggestions': [
+                {
+                  'activityId': 'act-already-planned',
+                  'title': 'Stack the Plastic Cups',
+                  'whyPicked': 'Already scheduled earlier today.',
+                  'activity': {
+                    'id': 'act-already-planned',
+                    'title': 'Stack the Plastic Cups',
+                    'type': 'activity',
+                    'language': 'en',
+                    'setting': 'indoor',
+                    'ageBand': '12-23m',
+                    'domain': 'cognitive',
+                    'durationMinutes': 15,
+                    'durationEstimate': '15 mins',
+                    'materials': ['plastic cups'],
+                    'instructions': ['Stack two cups together.'],
+                    'provenanceSource': 'CDC',
+                    'status': 'reviewed_approved',
+                    'limitations': 'Stay close during play.',
+                  },
+                },
+                {
+                  'activityId': 'act-fresh-idea',
+                  'title': 'Sort Wooden Spoons',
+                  'whyPicked': 'Great fine motor practice.',
+                  'activity': {
+                    'id': 'act-fresh-idea',
+                    'title': 'Sort Wooden Spoons',
+                    'type': 'activity',
+                    'language': 'en',
+                    'setting': 'indoor',
+                    'ageBand': '12-23m',
+                    'domain': 'motor',
+                    'durationMinutes': 15,
+                    'durationEstimate': '15 mins',
+                    'materials': ['wooden spoons'],
+                    'instructions': ['Line up three spoons.'],
+                    'provenanceSource': 'CDC',
+                    'status': 'reviewed_approved',
+                    'limitations': 'Stay close during play.',
+                  },
+                },
+              ],
+              'source': 'ai',
+              'tier': 1,
+              'label': 'Suggested by AI',
+              'disclaimer': 'Observational play suggestion only. Not developmental assessment.',
+            }),
+            200,
+          );
+        }
+        if (path.endsWith('/plans') && request.method == 'GET') {
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 'plan-existing',
+                'childId': testChild.id,
+                'activityId': 'act-already-planned',
+                'scheduledDate': '2026-12-02',
+                'status': 'planned',
+                'createdAt': '2026-12-02T00:00:00.000Z',
+                'updatedAt': '2026-12-02T00:00:00.000Z',
+              },
+            ]),
+            200,
+          );
+        }
+        if (path.endsWith('/plans') && request.method == 'POST') {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          postedActivityIds.add(body['activityId'] as String);
+          return http.Response(
+            jsonEncode({
+              'id': 'plan-${postedActivityIds.length}',
+              'childId': testChild.id,
+              'activityId': body['activityId'],
+              'scheduledDate': body['scheduledDate'],
+              'status': 'planned',
+              'createdAt': '2026-12-02T00:00:00.000Z',
+              'updatedAt': '2026-12-02T00:00:00.000Z',
+            }),
+            201,
+          );
+        }
+        return http.Response(jsonEncode({}), 200);
+      });
+
+      final apiClient = ApiClient(baseUrl: 'http://test', httpClient: client);
+      final session = AuthSessionState(authService: _FakeAuthService());
+      await session.signIn(email: 'caregiver@example.com', password: 'pass');
+      session.setActiveChild(testChild);
+
+      await tester.pumpWidget(
+        AuthScope(
+          sessionState: session,
+          apiClient: apiClient,
+          child: MaterialApp(
+            home: AiSuggestionsScreen(
+              apiClient: apiClient,
+              planService: PlanService(apiClient: apiClient),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Switch to 30 mins so "Add all to today's plan" appears.
+      await tester.tap(find.text('30 min'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Find play ideas'));
+      await tester.tap(find.text('Find play ideas'));
+      await tester.pumpAndSettle();
+
+      expect(find.text("Added to today's plan"), findsOneWidget);
+      expect(find.text("Add to today's plan"), findsOneWidget);
+
+      // Edit preferences and submit again: already-added item stays marked.
+      await tester.ensureVisible(find.text('Edit preferences'));
+      await tester.tap(find.text('Edit preferences'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Find play ideas'));
+      await tester.tap(find.text('Find play ideas'));
+      await tester.pumpAndSettle();
+      expect(find.text("Added to today's plan"), findsOneWidget);
+
+      // Add all to today's plan skips act-already-planned and only posts act-fresh-idea.
+      await tester.ensureVisible(find.text("Add all to today's plan"));
+      await tester.tap(find.text("Add all to today's plan"));
+      await tester.pumpAndSettle();
+      expect(postedActivityIds, ['act-fresh-idea']);
+      expect(find.text("All added to today's plan"), findsOneWidget);
+    },
+  );
+}
+
+class _FakeAuthService implements AuthService {
+  @override
+  Future<AuthUser> signInWithEmailAndPassword({
+    required String email,
+    required String password,
+  }) async => AuthUser(id: 'caregiver-1', email: email, idToken: 'token');
+
+  @override
+  Future<AuthUser> signUpWithEmailAndPassword({
+    required String email,
+    required String password,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<AuthUser> refreshToken(String refreshToken) =>
+      throw UnimplementedError();
+
+  @override
+  Future<void> sendPasswordResetEmail(String email) async {}
+
+  @override
+  Future<void> signOut() async {}
 }

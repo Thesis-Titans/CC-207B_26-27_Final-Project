@@ -19,6 +19,7 @@ class PlayCompanionDialog extends StatelessWidget {
     this.badge = 'Suggested by AI',
     this.onAddToPlan,
     this.isAdding = false,
+    this.isAdded = false,
   });
 
   /// Storybook associated with the suggested play companion activity.
@@ -45,13 +46,28 @@ class PlayCompanionDialog extends StatelessWidget {
   /// Whether the add-to-plan request is currently in progress.
   final bool isAdding;
 
+  /// Whether this storybook companion is already scheduled in today's plan.
+  final bool isAdded;
+
   /// Maps a backend [domain] key to its caregiver-facing label.
   static String domainLabel(String domain) => friendlyDomainLabel(domain);
 
+  /// Returns the deterministic activity ID used when scheduling a companion for [book].
+  static String activityIdForBook(BookItem book) {
+    final slug = book.id
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+        .replaceAll(RegExp(r'-+'), '-')
+        .replaceAll(RegExp(r'^-|-$'), '');
+    final raw = slug.isEmpty ? 'story-companion' : 'story-$slug';
+    return raw.length <= 64
+        ? raw
+        : raw.substring(0, 64).replaceAll(RegExp(r'-+$'), '');
+  }
+
   /// Builds an [Activity] from this play idea so it can be added to a plan.
   Activity toActivity({String? childNickname}) {
-    final sanitizedId =
-        'story-${book.id.toLowerCase().replaceAll(RegExp(r'[^a-z0-9-]'), '-')}';
+    final sanitizedId = activityIdForBook(book);
     return Activity(
       id: sanitizedId,
       title: ideaTitle,
@@ -266,7 +282,7 @@ class PlayCompanionDialog extends StatelessWidget {
                   Flexible(
                     flex: 2,
                     child: FilledButton(
-                      onPressed: isAdding ? null : onAddToPlan,
+                      onPressed: (isAdded || isAdding) ? null : onAddToPlan,
                       style: FilledButton.styleFrom(
                         minimumSize: const Size.fromHeight(
                           AppSizes.touchTarget,
@@ -284,10 +300,24 @@ class PlayCompanionDialog extends StatelessWidget {
                                 color: AppColors.surfaceCard,
                               ),
                             )
-                          : const Text(
-                              "Add to today's plan",
-                              maxLines: 1,
-                              softWrap: false,
+                          : Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (isAdded) ...[
+                                  const Icon(Icons.check, size: 18),
+                                  const SizedBox(width: AppSpacing.space4),
+                                ],
+                                Flexible(
+                                  child: Text(
+                                    isAdded
+                                        ? "Added to today's plan"
+                                        : "Add to today's plan",
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
                             ),
                     ),
                   ),

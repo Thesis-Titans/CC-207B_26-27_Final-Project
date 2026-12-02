@@ -84,7 +84,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
   final TextEditingController _searchController = TextEditingController();
   int _requestNumber = 0;
   String? _lastChildId;
+  bool _hydratingTodayPlans = false;
   final Set<String> _addingActivityIds = <String>{};
+  final Set<String> _localAddedActivityIds = <String>{};
 
   @override
   void initState() {
@@ -121,11 +123,13 @@ class _ExploreScreenState extends State<ExploreScreen> {
         widget.catalogService ?? CatalogService(apiClient: apiClient);
     _planService = widget.planService ?? PlanService(apiClient: apiClient);
 
-    final activeChild = AuthScope.maybeOf(context)?.activeChild;
+    final session = AuthScope.maybeOf(context);
+    final activeChild = session?.activeChild;
     final childChanged = activeChild?.id != _lastChildId;
     if (childChanged) {
       _lastChildId = activeChild?.id;
       _ageBand = normalizeCatalogAgeBandCode(activeChild?.ageBand);
+      _localAddedActivityIds.clear();
     }
     if (!_initialLoadStarted || childChanged) {
       _initialLoadStarted = true;
@@ -133,6 +137,70 @@ class _ExploreScreenState extends State<ExploreScreen> {
         if (mounted) unawaited(_loadActivities());
       });
     }
+    if (session != null &&
+        session.isAuthenticated &&
+        activeChild != null &&
+        !session.hasLoadedTodayPlans(activeChild.id, todayIsoDate()) &&
+        !_hydratingTodayPlans) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_hydrateTodayPlans(activeChild.id));
+      });
+    }
+  }
+
+  Future<void> _hydrateTodayPlans(String childId) async {
+    if (_hydratingTodayPlans) return;
+    final session = AuthScope.maybeOf(context);
+    final today = todayIsoDate();
+    if (session == null ||
+        !session.isAuthenticated ||
+        session.hasLoadedTodayPlans(childId, today) ||
+        _planService.apiClient.isOffline) {
+      return;
+    }
+    _hydratingTodayPlans = true;
+    try {
+      final plans = await _planService.getPlans(childId, date: today);
+      if (!mounted) return;
+      final activeSession = AuthScope.maybeOf(context);
+      if (activeSession == null || activeSession.activeChild?.id != childId) {
+        return;
+      }
+      activeSession.setTodayPlannedActivityIds(
+        childId,
+        today,
+        plans
+            .where((plan) => plan.status != PlanItem.statusSkipped)
+            .map((plan) => plan.activityId),
+      );
+    } catch (_) {
+      // Keep Explore browsing responsive when today's plan check cannot complete.
+    } finally {
+      _hydratingTodayPlans = false;
+    }
+  }
+
+  Set<String> _plannedIdsForChild(Child? activeChild) {
+    final session = AuthScope.maybeOf(context);
+    if (activeChild == null) return Set.unmodifiable(_localAddedActivityIds);
+    final sessionIds = session?.todayPlannedActivityIds(
+      activeChild.id,
+      todayIsoDate(),
+    );
+    if (sessionIds == null || sessionIds.isEmpty) {
+      return Set.unmodifiable(_localAddedActivityIds);
+    }
+    if (_localAddedActivityIds.isEmpty) return sessionIds;
+    return Set.unmodifiable({...sessionIds, ..._localAddedActivityIds});
+  }
+
+  bool _isActivityAddedToday(String activityId, Child? activeChild) {
+    if (_localAddedActivityIds.contains(activityId)) return true;
+    if (activeChild == null) return false;
+    return AuthScope.maybeOf(
+          context,
+        )?.isActivityPlannedToday(activeChild.id, activityId, todayIsoDate()) ??
+        false;
   }
 
   Future<void> _loadActivities() async {
@@ -268,6 +336,8 @@ class _ExploreScreenState extends State<ExploreScreen> {
       Navigator.pushNamed(context, AppRoutes.children);
       return;
     }
+    final today = todayIsoDate();
+    if (_isActivityAddedToday(activity.id, child)) return;
 
     final isCustomNonCatalog =
         activity.type == 'story' ||
@@ -286,17 +356,21 @@ class _ExploreScreenState extends State<ExploreScreen> {
                 : 'Material adaptation',
           )
         : null;
-    _addingActivityIds.add(activity.id);
+    setState(() => _addingActivityIds.add(activity.id));
     _planService.apiClient.isOffline = false;
     try {
       await _planService.addActivityToPlan(
         childId: child.id,
         activityId: activity.id,
-        scheduledDate: todayIsoDate(),
+        scheduledDate: today,
         durationMinutes: activity.durationMinutes,
         customActivity: customSnapshot,
       );
       if (!mounted) return;
+      session.markActivityPlannedToday(child.id, today, activity.id);
+      setState(() {
+        _localAddedActivityIds.add(activity.id);
+      });
       widget.onPlanAdded?.call(activity);
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text("Added to today's plan")));
@@ -308,7 +382,11 @@ class _ExploreScreenState extends State<ExploreScreen> {
         ),
       );
     } finally {
-      _addingActivityIds.remove(activity.id);
+      if (mounted) {
+        setState(() => _addingActivityIds.remove(activity.id));
+      } else {
+        _addingActivityIds.remove(activity.id);
+      }
     }
   }
 
@@ -363,6 +441,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
       activeChild: activeChild,
       selectedShelf: _selectedBookshelf,
       isOffline: _offline,
+      plannedActivityIds: _plannedIdsForChild(activeChild),
       onShelfSelected: (shelf) => setState(() => _selectedBookshelf = shelf),
       onSavedCountChanged: (count) => setState(() => _savedBookCount = count),
       onPlanActivity: _addToPlan,
@@ -634,11 +713,16 @@ class _ExploreScreenState extends State<ExploreScreen> {
             child: ExploreActivityCard(
               activity: activity,
               domainLabel: friendlyDomainLabel(activity.domain),
+              isAdded: _isActivityAddedToday(activity.id, activeChild),
+              isAdding: _addingActivityIds.contains(activity.id),
               onAdd: () => _addToPlan(activity),
               onTap: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
                   builder: (_) => ActivityDetailScreen(
                     activity: activity,
+                    isAdded: _isActivityAddedToday(activity.id, activeChild),
+                    isActivityAdded: (id) =>
+                        _isActivityAddedToday(id, activeChild),
                     onAddToPlan: _addToPlan,
                   ),
                 ),
@@ -648,6 +732,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
                   builder: (_) => ActivityDetailScreen(
                     activity: activity,
                     startInAdaptMode: true,
+                    isAdded: _isActivityAddedToday(activity.id, activeChild),
+                    isActivityAdded: (id) =>
+                        _isActivityAddedToday(id, activeChild),
                     onAddToPlan: _addToPlan,
                   ),
                 ),

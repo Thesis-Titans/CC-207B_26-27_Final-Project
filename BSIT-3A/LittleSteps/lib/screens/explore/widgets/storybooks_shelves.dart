@@ -323,6 +323,7 @@ class RhymeDetailsDialog extends StatelessWidget {
     super.key,
     required this.rhyme,
     required this.onSchedule,
+    this.isAdded = false,
   });
 
   /// Rhyme displayed inside the dialog.
@@ -330,6 +331,9 @@ class RhymeDetailsDialog extends StatelessWidget {
 
   /// Callback invoked when the caregiver adds the rhyme to today's plan.
   final VoidCallback onSchedule;
+
+  /// Whether this rhyme is already scheduled in today's plan.
+  final bool isAdded;
 
   @override
   Widget build(BuildContext context) {
@@ -362,12 +366,17 @@ class RhymeDetailsDialog extends StatelessWidget {
           onPressed: () => Navigator.pop(context),
           child: const Text('Close'),
         ),
-        FilledButton(
-          onPressed: () {
-            Navigator.pop(context);
-            onSchedule();
-          },
-          child: const Text("Add to today's plan"),
+        FilledButton.icon(
+          onPressed: isAdded
+              ? null
+              : () {
+                  Navigator.pop(context);
+                  onSchedule();
+                },
+          icon: Icon(isAdded ? Icons.check : Icons.add, size: 18),
+          label: Text(
+            isAdded ? "Added to today's plan" : "Add to today's plan",
+          ),
         ),
       ],
     );

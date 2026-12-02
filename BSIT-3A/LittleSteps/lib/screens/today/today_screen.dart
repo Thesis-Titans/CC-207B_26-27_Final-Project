@@ -437,6 +437,15 @@ class _TodayScreenState extends State<TodayScreen> {
             ? TodayViewState.empty
             : TodayViewState.ready;
       });
+      if (session != null) {
+        session.setTodayPlannedActivityIds(
+          targetChildId,
+          dateString,
+          fetchedPlans
+              .where((plan) => plan.status != PlanItem.statusSkipped)
+              .map((plan) => plan.activityId),
+        );
+      }
     } on NoConnectionApiException {
       if (!mounted || targetChildId != _loadedChildId) return;
       if (keepVisible) return;

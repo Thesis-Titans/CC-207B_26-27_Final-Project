@@ -171,7 +171,7 @@ void main() {
 
       expect(scheduled, isNotNull);
       expect(scheduled!.title, 'Quick 5-min cup stack');
-      expect(scheduled!.id, 'custom-adapt-act-stack-cups');
+      expect(scheduled!.id, 'custom-adapt-act-stack-cups-shorter');
     },
   );
 

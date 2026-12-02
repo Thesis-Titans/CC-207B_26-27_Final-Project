@@ -36,6 +36,8 @@ class ActivityDetailScreen extends StatefulWidget {
     this.startInAdaptMode = false,
     this.aiService,
     this.onAddToPlan,
+    this.isAdded = false,
+    this.isActivityAdded,
   });
 
   /// Activity to display and optionally adapt.
@@ -49,6 +51,12 @@ class ActivityDetailScreen extends StatefulWidget {
 
   /// Optional callback invoked when the caregiver schedules the original or adapted activity.
   final Future<void> Function(Activity activity)? onAddToPlan;
+
+  /// Whether [activity] is already scheduled in today's plan.
+  final bool isAdded;
+
+  /// Optional lookup checking whether a given activity ID is already scheduled today.
+  final bool Function(String activityId)? isActivityAdded;
 
   @override
   State<ActivityDetailScreen> createState() => _ActivityDetailScreenState();
@@ -196,6 +204,12 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
     final domainLabel = friendlyDomainLabel(activity.domain);
     final settingLabel = formatSettingLabel(activity.setting);
     final isReviewed = activity.status == Activity.statusReviewedApproved;
+    final isMainAdded =
+        widget.isAdded || (widget.isActivityAdded?.call(activity.id) ?? false);
+    final adaptedActivity = _adaptedResponse?.adapted.toActivity(activity);
+    final isAdaptedAdded =
+        adaptedActivity != null &&
+        (widget.isActivityAdded?.call(adaptedActivity.id) ?? false);
 
     return Scaffold(
       appBar: AppBar(title: Text(activity.title)),
@@ -241,6 +255,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                     isScheduling: _isScheduling,
                     errorMessage: _adaptError,
                     adaptedResponse: _adaptedResponse,
+                    isAdaptedAdded: isAdaptedAdded,
                     onExpand: () => setState(() => _showAdaptForm = true),
                     onCollapse: () => setState(() {
                       _showAdaptForm = false;
@@ -279,11 +294,15 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton.icon(
-                      onPressed: _isScheduling
+                      onPressed: (isMainAdded || _isScheduling)
                           ? null
                           : () => _scheduleActivity(activity),
-                      icon: const Icon(Icons.add),
-                      label: const Text("Add to today's plan"),
+                      icon: Icon(isMainAdded ? Icons.check : Icons.add),
+                      label: Text(
+                        isMainAdded
+                            ? "Added to today's plan"
+                            : "Add to today's plan",
+                      ),
                     ),
                   ),
                 ],

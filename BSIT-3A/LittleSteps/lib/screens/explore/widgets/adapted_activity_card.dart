@@ -12,6 +12,7 @@ class AdaptedActivityCard extends StatelessWidget {
     required this.response,
     required this.isScheduling,
     required this.onTryAnother,
+    this.isAdded = false,
     this.onAddAdapted,
   });
 
@@ -23,6 +24,9 @@ class AdaptedActivityCard extends StatelessWidget {
 
   /// Callback invoked to re-open adjustment options and pick another variation.
   final VoidCallback onTryAnother;
+
+  /// Whether this adapted activity is already scheduled in today's plan.
+  final bool isAdded;
 
   /// Optional callback scheduling the adapted activity onto Today's plan.
   final VoidCallback? onAddAdapted;
@@ -124,9 +128,15 @@ class AdaptedActivityCard extends StatelessWidget {
                 children: [
                   if (onAddAdapted != null)
                     FilledButton.icon(
-                      onPressed: isScheduling ? null : onAddAdapted,
-                      icon: const Icon(Icons.add),
-                      label: const Text('Add adapted activity to plan'),
+                      onPressed: (isAdded || isScheduling)
+                          ? null
+                          : onAddAdapted,
+                      icon: Icon(isAdded ? Icons.check : Icons.add),
+                      label: Text(
+                        isAdded
+                            ? "Added to today's plan"
+                            : 'Add adapted activity to plan',
+                      ),
                     ),
                   OutlinedButton(
                     onPressed: onTryAnother,
