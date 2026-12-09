@@ -19,6 +19,7 @@ import '../../utils/plan_errors.dart';
 import '../../widgets/auth_scope.dart';
 import '../../widgets/responsive_layout.dart';
 import '../../widgets/state_views.dart';
+import '../../widgets/weather_override_dialog.dart';
 import 'widgets/ai_idea_form_card.dart';
 import 'widgets/ai_results_section.dart';
 
@@ -199,6 +200,23 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen> {
 
   Future<void> _submitRequest() async {
     if (_isLoading) return;
+    final weatherHint = _weatherHint;
+    if (weatherHint != null &&
+        weatherHint.isSevereWeather &&
+        _setting != PlaySetting.indoor) {
+      final session = AuthScope.maybeOf(context);
+      final action = await showWeatherOverrideDialog(
+        context,
+        weatherHint: weatherHint,
+        selectedAgeBand: _ageBand,
+        cityLabel: session?.weatherLocation?.name,
+      );
+      if (!mounted || action == WeatherOverrideAction.cancel) return;
+      if (action == WeatherOverrideAction.switchToIndoor) {
+        setState(() => _setting = PlaySetting.indoor);
+      }
+    }
+
     _resolveApiClient().isOffline = false;
     setState(() {
       _isLoading = true;
@@ -569,6 +587,7 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen> {
                     timeOptions: _timeOptions,
                     selectedTimeMinutes: _timeMinutes,
                     selectedSetting: _setting,
+                    selectedDomain: _domain,
                     selectedAgeBand: _ageBand,
                     selectedLanguage: _language,
                     materialsController: _materialsController,
@@ -576,6 +595,7 @@ class _AiSuggestionsScreenState extends State<AiSuggestionsScreen> {
                     weatherCityLabel: weatherCityLabel,
                     onTimeChanged: (val) => setState(() => _timeMinutes = val),
                     onSettingChanged: (val) => setState(() => _setting = val),
+                    onDomainChanged: (val) => setState(() => _domain = val),
                     onAgeBandChanged: (val) => setState(() => _ageBand = val),
                     onLanguageChanged: (val) => setState(() => _language = val),
                     onSubmit: _submitRequest,

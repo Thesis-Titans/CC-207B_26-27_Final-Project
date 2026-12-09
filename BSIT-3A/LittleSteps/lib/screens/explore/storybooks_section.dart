@@ -103,6 +103,7 @@ class _StorybooksSectionState extends State<StorybooksSection> {
   bool _isLoadingRhymes = false;
   bool _initialRhymesLoaded = false;
   String? _booksError;
+  String? _filteredNotice;
   String? _rhymesError;
   bool _showingOfflineBooks = false;
   List<BookItem> _openLibraryBooks = [];
@@ -281,16 +282,28 @@ class _StorybooksSectionState extends State<StorybooksSection> {
       if (clearOffline) {
         service.apiClient.isOffline = false;
       }
-      final results = _searchQuery.trim().isNotEmpty
-          ? await service.searchBooks(_searchQuery.trim(), limit: _searchLimit)
-          : await service.fetchBooks(
-              subject: _selectedSubject,
-              limit: _catalogLimit,
-            );
+      final trimmedQuery = _searchQuery.trim();
+      List<BookItem> results;
+      String? filteredNotice;
+      if (trimmedQuery.isNotEmpty) {
+        final searchResult = await service.searchBooksWithMeta(
+          trimmedQuery,
+          limit: _searchLimit,
+          ageBand: widget.activeChild?.ageBand,
+        );
+        results = searchResult.books;
+        filteredNotice = searchResult.filteredNotice;
+      } else {
+        results = await service.fetchBooks(
+          subject: _selectedSubject,
+          limit: _catalogLimit,
+        );
+      }
 
       if (!mounted || requestId != _booksRequestId) return;
       setState(() {
         _openLibraryBooks = results;
+        _filteredNotice = filteredNotice;
         _visibleCatalogCount = _bookPageSize;
         _isLoadingBooks = false;
         _showingOfflineBooks = widget.isOffline || service.apiClient.isOffline;
@@ -299,6 +312,7 @@ class _StorybooksSectionState extends State<StorybooksSection> {
       if (!mounted || requestId != _booksRequestId) return;
       setState(() {
         _openLibraryBooks = [];
+        _filteredNotice = null;
         _visibleCatalogCount = _bookPageSize;
         _isLoadingBooks = false;
         _showingOfflineBooks = false;
@@ -656,6 +670,7 @@ class _StorybooksSectionState extends State<StorybooksSection> {
             isLoading: _isLoadingBooks,
             showingOfflineNotice: _showingOfflineBooks,
             errorMessage: _booksError,
+            filteredNotice: _filteredNotice,
             books: _openLibraryBooks,
             visibleCount: _visibleCatalogCount,
             isBookSaved: _isBookSaved,

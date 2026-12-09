@@ -197,5 +197,73 @@ void main() {
       expect(cachedBooks.single.title, 'The Very Hungry Caterpillar');
       expect(requestCount, 1);
     });
+
+    test(
+      'searchBooksWithMeta sends ageBand and parses filteredNotice',
+      () async {
+        Uri? capturedUri;
+        final apiClient = ApiClient(
+          baseUrl: 'http://test',
+          httpClient: MockClient((request) async {
+            capturedUri = request.url;
+            return http.Response(
+              jsonEncode({
+                'subject': 'search:Fifty shades of grey',
+                'totalCount': 0,
+                'books': [],
+                'filteredNotice': "Storybooks search is limited to children's books for ages 0 to 5.",
+                'provenance': {'source': 'Open Library (Internet Archive)'},
+              }),
+              200,
+            );
+          }),
+        );
+
+        final service = BooksService(apiClient: apiClient);
+        final result = await service.searchBooksWithMeta(
+          'Fifty shades of grey',
+          limit: 10,
+          ageBand: '12-23m',
+        );
+
+        expect(capturedUri?.queryParameters['ageBand'], '12-23m');
+        expect(result.books, isEmpty);
+        expect(result.filteredNotice, contains('ages 0 to 5'));
+      },
+    );
+
+    test(
+      'searchBooksWithMeta sends ageBand and parses filteredNotice',
+      () async {
+        Uri? capturedUri;
+        final apiClient = ApiClient(
+          baseUrl: 'http://test',
+          httpClient: MockClient((request) async {
+            capturedUri = request.url;
+            return http.Response(
+              jsonEncode({
+                'subject': 'search:Fifty shades of grey',
+                'totalCount': 0,
+                'books': [],
+                'filteredNotice': "Storybooks search is limited to children's books for ages 0 to 5.",
+                'provenance': {'source': 'Open Library (Internet Archive)'},
+              }),
+              200,
+            );
+          }),
+        );
+
+        final service = BooksService(apiClient: apiClient);
+        final result = await service.searchBooksWithMeta(
+          'Fifty shades of grey',
+          limit: 10,
+          ageBand: '12-23m',
+        );
+
+        expect(capturedUri?.queryParameters['ageBand'], '12-23m');
+        expect(result.books, isEmpty);
+        expect(result.filteredNotice, contains('ages 0 to 5'));
+      },
+    );
   });
 }

@@ -161,8 +161,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('The Very Hungry Caterpillar'), findsWidgets);
       expect(find.text('Books from Open Library'), findsNothing);
-      expect(find.text('Our Bookshelf'), findsOneWidget);
-      expect(find.text('Read & Sing Together'), findsOneWidget);
+      expect(find.text('Bookshelf'), findsOneWidget);
+      expect(find.text('Rhymes'), findsOneWidget);
 
       final semantics = tester.ensureSemantics();
       final saveLabel = find.bySemanticsLabel(
@@ -173,7 +173,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(savedBooks, hasLength(1));
 
-      await tester.tap(find.text('Our Bookshelf'));
+      await tester.tap(find.text('Bookshelf'));
       await tester.pumpAndSettle();
       expect(find.text('1 saved storybook at home'), findsOneWidget);
       expect(
@@ -506,7 +506,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Read & Sing Together'));
+      await tester.tap(find.text('Rhymes'));
       await tester.pumpAndSettle();
       expect(find.text('Ako ay May Lobo'), findsOneWidget);
 
@@ -567,7 +567,7 @@ void main() {
       // Switching active child makes the rhyme schedulable again for Leo.
       session.setActiveChild(childTwo);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Read & Sing Together'));
+      await tester.tap(find.text('Rhymes'));
       await tester.pumpAndSettle();
       expect(find.text("Add to today's plan"), findsOneWidget);
     },

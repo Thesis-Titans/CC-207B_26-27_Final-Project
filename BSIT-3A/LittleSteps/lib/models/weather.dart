@@ -73,23 +73,75 @@ class WeatherHint {
     required this.suggestedSetting,
     this.hint,
     required this.attribution,
+    this.advisoryLevel = advisoryNone,
+    this.advisoryReason = reasonNone,
+    this.apparentTempC,
   });
 
   /// Creates a [WeatherHint] from a JSON map returned by the catalog API.
   factory WeatherHint.fromJson(Map<String, dynamic> json) {
     final provenance = json['provenance'] as Map<String, dynamic>?;
+    final condition = json['condition'] as String? ?? 'unavailable';
+    final rainChance = (json['rainChance'] as num?)?.toInt() ?? 0;
+    final heatFlag = json['heatFlag'] as bool? ?? false;
+    final suggestedSetting =
+        json['suggestedSetting'] as String? ?? PlaySetting.either;
+    final rawLevel = json['advisoryLevel'] as String?;
+    final rawReason = json['advisoryReason'] as String?;
+
+    final derivedLevel =
+        rawLevel ??
+        (condition.toLowerCase() == 'thunderstorm'
+            ? advisoryWarning
+            : (suggestedSetting.toLowerCase() == settingIndoor
+                  ? advisoryCaution
+                  : advisoryNone));
+    final derivedReason =
+        rawReason ??
+        (condition.toLowerCase() == 'thunderstorm'
+            ? reasonThunderstorm
+            : (heatFlag
+                  ? reasonHeat
+                  : (rainChance >= 50 ||
+                            suggestedSetting.toLowerCase() == settingIndoor
+                        ? reasonRain
+                        : reasonNone)));
+
     return WeatherHint(
-      condition: json['condition'] as String? ?? 'unavailable',
-      rainChance: (json['rainChance'] as num?)?.toInt() ?? 0,
-      heatFlag: json['heatFlag'] as bool? ?? false,
-      suggestedSetting:
-          json['suggestedSetting'] as String? ?? PlaySetting.either,
+      condition: condition,
+      rainChance: rainChance,
+      heatFlag: heatFlag,
+      suggestedSetting: suggestedSetting,
       hint: json['hint'] as String?,
       attribution:
           provenance?['attribution'] as String? ??
           'Weather data by Open-Meteo.com',
+      advisoryLevel: derivedLevel,
+      advisoryReason: derivedReason,
+      apparentTempC: (json['apparentTempC'] as num?)?.toDouble(),
     );
   }
+
+  /// Advisory level indicating normal conditions.
+  static const String advisoryNone = 'none';
+
+  /// Advisory level indicating moderate rain or heat caution.
+  static const String advisoryCaution = 'caution';
+
+  /// Advisory level indicating severe storm or extreme heat conditions.
+  static const String advisoryWarning = 'warning';
+
+  /// Advisory reason when no weather hazard is present.
+  static const String reasonNone = 'none';
+
+  /// Advisory reason for rain or showers.
+  static const String reasonRain = 'rain';
+
+  /// Advisory reason for active thunderstorms.
+  static const String reasonThunderstorm = 'thunderstorm';
+
+  /// Advisory reason for elevated or extreme heat.
+  static const String reasonHeat = 'heat';
 
   /// Canonical API wire value for indoor play guidance.
   static const String settingIndoor = PlaySetting.indoor;
@@ -119,8 +171,23 @@ class WeatherHint {
   /// Required data-source attribution string.
   final String attribution;
 
+  /// Severity tier (`none`, `caution`, or `warning`).
+  final String advisoryLevel;
+
+  /// Primary advisory trigger (`none`, `rain`, `thunderstorm`, or `heat`).
+  final String advisoryReason;
+
+  /// Current apparent temperature in degrees Celsius when reported.
+  final double? apparentTempC;
+
   /// Whether current weather data is unavailable.
   bool get isUnavailable => condition == 'unavailable' || hint == null;
+
+  /// Whether current conditions carry a severe weather warning.
+  bool get isSevereWeather => advisoryLevel == advisoryWarning;
+
+  /// Whether current conditions carry a moderate caution advisory.
+  bool get isCautionWeather => advisoryLevel == advisoryCaution;
 
   /// Whether [suggestedSetting] recommends indoor play.
   bool get isIndoorSuggested => suggestedSetting.toLowerCase() == settingIndoor;

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
@@ -7,6 +8,8 @@ import 'routing/app_router.dart';
 import 'services/api_client.dart';
 import 'services/auth_service.dart';
 import 'services/auth_session_state.dart';
+import 'services/local_cache.dart';
+import 'services/local_persistence.dart';
 import 'theme/app_theme.dart';
 import 'widgets/auth_scope.dart';
 
@@ -54,16 +57,21 @@ class _LittleStepsAppState extends State<LittleStepsApp> {
   @override
   void initState() {
     super.initState();
+    final persistence = FileKeyValuePersistence();
+    final localCache = LocalDataCache(persistence: persistence);
+
     _sessionState =
         widget.sessionState ??
         AuthSessionState(
           authService: FirebaseAuthRestService(),
+          preferences: persistence,
           onClearCache: () => _apiClient.clearCache(),
         );
 
     _apiClient =
         widget.apiClient ??
         ApiClient(
+          cache: localCache,
           tokenProvider: () => _sessionState.idToken,
           onRefreshToken: () => _sessionState.refreshToken(),
           onSessionExpired: () {
@@ -76,6 +84,13 @@ class _LittleStepsAppState extends State<LittleStepsApp> {
             );
           },
         );
+
+    if (widget.apiClient == null) {
+      unawaited(localCache.hydrate());
+    }
+    if (widget.sessionState == null) {
+      unawaited(_sessionState.hydratePreferences());
+    }
   }
 
   @override

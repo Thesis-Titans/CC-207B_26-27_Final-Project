@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../../theme/app_tokens.dart';
-import '../../../widgets/horizontal_scroll_fade.dart';
 import '../storybooks_section.dart';
 
 export '../../../widgets/horizontal_scroll_fade.dart';
@@ -42,72 +41,69 @@ class ExploreSectionTabs extends StatelessWidget {
   final VoidCallback onRhymes;
 
   @override
-  Widget build(BuildContext context) => HorizontalScrollFade(
-    child: SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      physics: const ClampingScrollPhysics(),
-      padding: const EdgeInsets.only(right: AppSpacing.space24),
-      child: Row(
-        children: [
-          _SectionButton(
-            label: const Text('Activities'),
-            selected: !storybooksSelected,
-            onPressed: onActivities,
-          ),
-          const SizedBox(width: AppSpacing.space8),
-          _SectionButton(
-            label: const Text('Storybooks'),
-            selected:
-                storybooksSelected &&
-                selectedShelf == BookshelfShelf.openLibrary,
-            onPressed: onStorybooks,
-          ),
-          const SizedBox(width: AppSpacing.space8),
-          _SectionButton(
-            label: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text('Our Bookshelf'),
-                if (savedBookCount > 0) ...[
-                  const SizedBox(width: AppSpacing.space8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.space8,
-                      vertical: AppSpacing.space4,
-                    ),
-                    decoration: BoxDecoration(
-                      color:
-                          storybooksSelected &&
-                              selectedShelf == BookshelfShelf.ourBookshelf
-                          ? AppColors.surfaceCard
-                          : AppColors.softGreen,
-                      borderRadius: BorderRadius.circular(AppRadius.chip),
-                    ),
-                    child: Text(
-                      '$savedBookCount',
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: AppColors.forest,
-                        fontWeight: FontWeight.bold,
-                      ),
+  Widget build(BuildContext context) => SingleChildScrollView(
+    scrollDirection: Axis.horizontal,
+    physics: const ClampingScrollPhysics(),
+    padding: const EdgeInsets.only(right: AppSpacing.space16),
+    child: Row(
+      children: [
+        _SectionButton(
+          label: const Text('Activities'),
+          selected: !storybooksSelected,
+          onPressed: onActivities,
+        ),
+        const SizedBox(width: AppSpacing.space8),
+        _SectionButton(
+          label: const Text('Storybooks'),
+          selected:
+              storybooksSelected && selectedShelf == BookshelfShelf.openLibrary,
+          onPressed: onStorybooks,
+        ),
+        const SizedBox(width: AppSpacing.space8),
+        _SectionButton(
+          label: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('Bookshelf'),
+              if (savedBookCount > 0) ...[
+                const SizedBox(width: AppSpacing.space8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.space8,
+                    vertical: AppSpacing.space4,
+                  ),
+                  decoration: BoxDecoration(
+                    color:
+                        storybooksSelected &&
+                            selectedShelf == BookshelfShelf.ourBookshelf
+                        ? AppColors.surfaceCard
+                        : AppColors.softGreen,
+                    borderRadius: BorderRadius.circular(AppRadius.chip),
+                  ),
+                  child: Text(
+                    '$savedBookCount',
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: AppColors.forest,
+                      fontWeight: FontWeight.bold,
                     ),
                   ),
-                ],
+                ),
               ],
-            ),
-            selected:
-                storybooksSelected &&
-                selectedShelf == BookshelfShelf.ourBookshelf,
-            onPressed: onBookshelf,
+            ],
           ),
-          const SizedBox(width: AppSpacing.space8),
-          _SectionButton(
-            label: const Text('Read & Sing Together'),
-            selected:
-                storybooksSelected && selectedShelf == BookshelfShelf.rhymes,
-            onPressed: onRhymes,
-          ),
-        ],
-      ),
+          selected:
+              storybooksSelected &&
+              selectedShelf == BookshelfShelf.ourBookshelf,
+          onPressed: onBookshelf,
+        ),
+        const SizedBox(width: AppSpacing.space8),
+        _SectionButton(
+          label: const Text('Rhymes'),
+          selected:
+              storybooksSelected && selectedShelf == BookshelfShelf.rhymes,
+          onPressed: onRhymes,
+        ),
+      ],
     ),
   );
 }
@@ -126,14 +122,14 @@ class _SectionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return SizedBox(
-      height: AppSizes.touchTarget,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: AppSizes.touchTarget),
       child: selected
           ? FilledButton(
               onPressed: onPressed,
               style: FilledButton.styleFrom(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.space16,
+                  horizontal: AppSpacing.space12,
                 ),
               ),
               child: label,
@@ -142,7 +138,7 @@ class _SectionButton extends StatelessWidget {
               onPressed: onPressed,
               style: OutlinedButton.styleFrom(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.space16,
+                  horizontal: AppSpacing.space12,
                 ),
                 foregroundColor: theme.colorScheme.onSurface,
               ),
@@ -259,40 +255,24 @@ class ExploreDomainFilters extends StatelessWidget {
       ('All', null),
       ...domains.entries.map((entry) => (entry.value, entry.key)),
     ];
-    return SizedBox(
-      height: AppSizes.touchTarget,
-      child: HorizontalScrollFade(
-        child: ListView.separated(
-          key: const ValueKey('domain-filters'),
-          scrollDirection: Axis.horizontal,
-          physics: const ClampingScrollPhysics(),
-          padding: EdgeInsets.fromLTRB(
-            horizontalPadding,
-            0,
-            horizontalPadding + AppSpacing.space20,
-            0,
-          ),
-          itemCount: filters.length,
-          separatorBuilder: (_, _) => const SizedBox(width: AppSpacing.space8),
-          itemBuilder: (context, index) {
-            final filter = filters[index];
-            final selected = selectedDomain == filter.$2;
-            return SizedBox(
-              height: AppSizes.touchTarget,
-              child: ChoiceChip(
-                key: ValueKey('domain-${filter.$2 ?? 'all'}'),
-                label: Text(filter.$1),
-                selected: selected,
-                showCheckmark: false,
-                onSelected: (_) => onSelected(filter.$2),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.space12,
-                ),
-                materialTapTargetSize: MaterialTapTargetSize.padded,
-              ),
-            );
-          },
-        ),
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+      child: Wrap(
+        key: const ValueKey('domain-filters'),
+        spacing: AppSpacing.space8,
+        runSpacing: AppSpacing.space8,
+        children: filters.map((filter) {
+          final selected = selectedDomain == filter.$2;
+          return ChoiceChip(
+            key: ValueKey('domain-${filter.$2 ?? 'all'}'),
+            label: Text(filter.$1),
+            selected: selected,
+            showCheckmark: false,
+            onSelected: (_) => onSelected(filter.$2),
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.space12),
+            materialTapTargetSize: MaterialTapTargetSize.padded,
+          );
+        }).toList(),
       ),
     );
   }

@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../../../theme/app_tokens.dart';
 import '../../../utils/domain_labels.dart';
 import '../../../widgets/advisory_banner.dart';
-import '../../../widgets/horizontal_scroll_fade.dart';
 
 /// Dismissible non-diagnostic advisory banner or persistent underlined link.
 class TodayAdvisorySection extends StatelessWidget {
@@ -198,38 +197,29 @@ class TodayQuickFilterChips extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return HorizontalScrollFade(
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        physics: const ClampingScrollPhysics(),
-        padding: const EdgeInsets.only(right: AppSpacing.space16),
-        child: Row(
-          children: [
-            FilterChip(
-              label: const Text('Under 10 mins'),
-              selected: under10Mins,
-              onSelected: onUnder10MinsChanged,
-            ),
-            const SizedBox(width: AppSpacing.space8),
-            FilterChip(
-              label: const Text('No materials needed'),
-              selected: noMaterials,
-              onSelected: onNoMaterialsChanged,
-            ),
-            ...PlaySetting.filterLabels.entries.map(
-              (entry) => Padding(
-                padding: const EdgeInsets.only(left: AppSpacing.space8),
-                child: FilterChip(
-                  label: Text(entry.value),
-                  selected: selectedSetting == entry.key,
-                  onSelected: (selected) =>
-                      onSettingChanged(selected ? entry.key : null),
-                ),
-              ),
-            ),
-          ],
+    return Wrap(
+      spacing: AppSpacing.space8,
+      runSpacing: AppSpacing.space8,
+      children: [
+        FilterChip(
+          label: const Text('Under 10 mins'),
+          selected: under10Mins,
+          onSelected: onUnder10MinsChanged,
         ),
-      ),
+        FilterChip(
+          label: const Text('No materials needed'),
+          selected: noMaterials,
+          onSelected: onNoMaterialsChanged,
+        ),
+        ...PlaySetting.filterLabels.entries.map(
+          (entry) => FilterChip(
+            label: Text(entry.value),
+            selected: selectedSetting == entry.key,
+            onSelected: (selected) =>
+                onSettingChanged(selected ? entry.key : null),
+          ),
+        ),
+      ],
     );
   }
 }

@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../../../models/book.dart';
 import '../../../models/rhyme.dart';
 import '../../../theme/app_tokens.dart';
-import '../../../widgets/horizontal_scroll_fade.dart';
 import '../../../widgets/state_views.dart';
 import 'storybook_grid.dart';
 
@@ -51,6 +50,7 @@ class OpenLibraryShelf extends StatelessWidget {
     required this.onToggleSave,
     required this.onGetPlayIdea,
     required this.onLoadMore,
+    this.filteredNotice,
   });
 
   /// Controller for the Open Library search input.
@@ -107,6 +107,9 @@ class OpenLibraryShelf extends StatelessWidget {
   /// Callback invoked when the caregiver taps "Load more books".
   final VoidCallback onLoadMore;
 
+  /// Optional age-filtering notice returned when a search query was restricted.
+  final String? filteredNotice;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -120,7 +123,7 @@ class OpenLibraryShelf extends StatelessWidget {
         TextField(
           controller: searchController,
           decoration: InputDecoration(
-            hintText: 'Search books by title or topic',
+            hintText: 'Search picture books for ages 0–5',
             prefixIcon: const Icon(
               Icons.search,
               color: AppColors.textSecondary,
@@ -136,29 +139,24 @@ class OpenLibraryShelf extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.space12),
         if (searchQuery.isEmpty) ...[
-          HorizontalScrollFade(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              physics: const ClampingScrollPhysics(),
-              padding: const EdgeInsets.only(right: AppSpacing.space24),
-              child: Row(
-                children: [
-                  _SubjectChip(
-                    label: 'All books',
-                    selected: selectedSubject == null,
-                    onSelected: (_) => onSubjectSelected(null),
-                  ),
-                  ...storybookSubjectOptions.map(
-                    (subject) => _SubjectChip(
-                      label: subject.label,
-                      selected: selectedSubject == subject.id,
-                      onSelected: (selected) =>
-                          onSubjectSelected(selected ? subject.id : null),
-                    ),
-                  ),
-                ],
+          Wrap(
+            spacing: AppSpacing.space8,
+            runSpacing: AppSpacing.space8,
+            children: [
+              _SubjectChip(
+                label: 'All books',
+                selected: selectedSubject == null,
+                onSelected: (_) => onSubjectSelected(null),
               ),
-            ),
+              ...storybookSubjectOptions.map(
+                (subject) => _SubjectChip(
+                  label: subject.label,
+                  selected: selectedSubject == subject.id,
+                  onSelected: (selected) =>
+                      onSubjectSelected(selected ? subject.id : null),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: AppSpacing.space12),
         ],
@@ -183,13 +181,17 @@ class OpenLibraryShelf extends StatelessWidget {
           ErrorView(message: errorMessage!, onRetry: onRetry)
         else if (books.isEmpty)
           EmptyStateView(
-            title: 'No books found for this topic.',
-            message: 'Try another topic, like animals or bedtime.',
+            title: filteredNotice != null
+                ? 'Only children\'s books are shown here.'
+                : (searchQuery.isNotEmpty
+                      ? 'No children\'s books matched "$searchQuery".'
+                      : 'No books found for this topic.'),
+            message: filteredNotice ?? 'Try searching for picture books, animals, colors, or bedtime stories.',
             icon: Icons.menu_book_outlined,
             actionLabel: 'Show picture books',
             onAction: onShowPictureBooks,
           )
-        else
+        else ...[
           StorybookGrid(
             books: books,
             visibleCount: visibleCount,
@@ -199,6 +201,14 @@ class OpenLibraryShelf extends StatelessWidget {
             onGetPlayIdea: onGetPlayIdea,
             onLoadMore: onLoadMore,
           ),
+          const SizedBox(height: AppSpacing.space16),
+          Text(
+            'Book metadata from Open Library (Internet Archive). Filtered for ages 0–5; always preview books before reading together.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: AppColors.textSecondary,
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -396,19 +406,10 @@ class _SubjectChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(right: AppSpacing.space8),
-      child: FilterChip(
-        selected: selected,
-        label: Text(label),
-        onSelected: onSelected,
-        selectedColor: AppColors.forest,
-        labelStyle: theme.textTheme.bodyMedium?.copyWith(
-          color: selected ? AppColors.surfaceCard : AppColors.textPrimary,
-          fontWeight: selected ? FontWeight.bold : FontWeight.normal,
-        ),
-      ),
+    return FilterChip(
+      selected: selected,
+      label: Text(label),
+      onSelected: onSelected,
     );
   }
 }

@@ -44,8 +44,8 @@ abstract final class AppColors {
   /// Secondary text color for captions and metadata.
   static const textSecondary = Color(0xFF5A6A64);
 
-  /// Muted text color for subtle labels and icons.
-  static const textTertiary = Color(0xFF7E8C86);
+  /// Muted text color for subtle labels and icons (meets WCAG AA contrast).
+  static const textTertiary = Color(0xFF5A6A64);
 
   /// Text color for offline status indicators.
   static const textOffline = Color(0xFF475569);
@@ -74,8 +74,8 @@ abstract final class AppColors {
   /// Info status background color for metadata and provenance badges.
   static const statusInfo = Color(0xFFD9E8F7);
 
-  /// Info icon foreground color used alongside provenance citations.
-  static const infoIcon = Color(0xFF2B6CB0);
+  /// Info icon foreground color used alongside provenance citations (WCAG AA on [statusInfo]).
+  static const infoIcon = Color(0xFF1E5693);
 
   /// Caution status background color.
   static const statusCaution = surfaceAdvisory;

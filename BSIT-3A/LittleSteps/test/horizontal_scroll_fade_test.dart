@@ -68,7 +68,7 @@ void main() {
     );
 
     testWidgets(
-      'preserves ExploreDomainFilters scroll position when scrolled to end and tapped',
+      'wraps ExploreDomainFilters so every domain chip stays visible without scrolling',
       (tester) async {
         String? selectedDomain;
 
@@ -78,7 +78,7 @@ void main() {
             home: Scaffold(
               body: StatefulBuilder(
                 builder: (context, setState) => SizedBox(
-                  width: 260,
+                  width: 320,
                   child: ExploreDomainFilters(
                     domains: AppDomains.labels,
                     selectedDomain: selectedDomain,
@@ -92,21 +92,16 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final listFinder = find.byKey(const ValueKey('domain-filters'));
-        await tester.drag(listFinder, const Offset(-400, 0));
-        await tester.pumpAndSettle();
-
-        final scrollable = tester.state<ScrollableState>(
-          find.descendant(of: listFinder, matching: find.byType(Scrollable)),
-        );
-        final offsetAtEnd = scrollable.position.pixels;
-        expect(offsetAtEnd, greaterThan(0));
+        expect(find.text('All'), findsOneWidget);
+        expect(find.text('Thinking'), findsOneWidget);
+        expect(find.text('Moving'), findsOneWidget);
+        expect(find.text('Talking'), findsOneWidget);
+        expect(find.text('Feelings'), findsOneWidget);
 
         await tester.tap(find.text('Feelings'));
         await tester.pumpAndSettle();
 
         expect(selectedDomain, AppDomains.socioEmotional);
-        expect(scrollable.position.pixels, closeTo(offsetAtEnd, 1.0));
       },
     );
   });

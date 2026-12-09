@@ -828,7 +828,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Socio-emotional'), findsOneWidget);
+        expect(find.text('Feelings'), findsOneWidget);
         expect(find.text('Indoor or outdoor'), findsOneWidget);
         expect(find.text('1 material'), findsOneWidget);
       },
@@ -1233,6 +1233,116 @@ void main() {
         patchGate.complete();
         await tester.pumpAndSettle();
         expect(patchCalls, 1);
+      },
+    );
+
+    testWidgets(
+      'cancels planned activity via DELETE and restores via Undo POST',
+      (tester) async {
+        final methods = <String>[];
+        final mockClient = MockClient((request) async {
+          methods.add('${request.method} ${request.url.path}');
+          if (request.method == 'DELETE') {
+            return http.Response('', 204);
+          }
+          if (request.method == 'POST') {
+            return http.Response(
+              jsonEncode({
+                'id': 'p-restored',
+                'childId': 'child-123',
+                'activityId': testActivityShortIndoor.id,
+                'scheduledDate': '2026-12-09',
+                'status': 'planned',
+                'createdAt': '2026-12-09T08:00:00.000Z',
+                'updatedAt': '2026-12-09T08:00:00.000Z',
+              }),
+              201,
+            );
+          }
+          return http.Response(jsonEncode([]), 200);
+        });
+        final initialPlan = createTestPlan(
+          id: 'p1',
+          activityId: testActivityShortIndoor.id,
+          status: 'planned',
+        );
+
+        await tester.pumpWidget(
+          buildTestApp(
+            TodayScreen(
+              initialState: TodayViewState.ready,
+              initialPlans: [initialPlan],
+              initialActivities: {
+                testActivityShortIndoor.id: testActivityShortIndoor,
+              },
+              planService: PlanService(
+                apiClient: ApiClient(
+                  baseUrl: 'http://test',
+                  httpClient: mockClient,
+                ),
+              ),
+              activeChild: createTestChild(id: 'child-123'),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(
+          find.byTooltip('More options for ${testActivityShortIndoor.title}'),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Cancel activity'));
+        await tester.pumpAndSettle();
+
+        expect(methods, contains('DELETE /api/v1/children/child-123/plans/p1'));
+        expect(find.text(testActivityShortIndoor.title), findsNothing);
+
+        await tester.tap(find.text('Undo'));
+        await tester.pumpAndSettle();
+
+        expect(methods, contains('POST /api/v1/children/child-123/plans'));
+        expect(find.text(testActivityShortIndoor.title), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'wraps TodayQuickFilterChips so all chips remain visible at 360dp width',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final initialPlan = createTestPlan(
+          id: 'p1',
+          activityId: testActivityShortIndoor.id,
+          status: 'planned',
+        );
+
+        await tester.pumpWidget(
+          buildTestApp(
+            TodayScreen(
+              initialState: TodayViewState.ready,
+              initialPlans: [initialPlan],
+              initialActivities: {
+                testActivityShortIndoor.id: testActivityShortIndoor,
+              },
+              activeChild: createTestChild(id: 'child-123'),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.widgetWithText(FilterChip, 'Under 10 mins'),
+          findsOneWidget,
+        );
+        expect(
+          find.widgetWithText(FilterChip, 'No materials needed'),
+          findsOneWidget,
+        );
+        expect(find.widgetWithText(FilterChip, 'Indoor'), findsOneWidget);
+        expect(find.widgetWithText(FilterChip, 'Outdoor'), findsOneWidget);
       },
     );
   });

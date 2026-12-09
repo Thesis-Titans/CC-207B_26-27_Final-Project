@@ -1,15 +1,25 @@
+import 'dart:async';
 import 'dart:convert';
 
-/// In-memory cache for child profiles, plans, saved books, and public catalogs.
+import 'local_persistence.dart';
+
+/// Cache for child profiles, plans, saved books, and public catalogs.
+///
+/// Optionally persists non-sensitive cache entries through [KeyValuePersistence]
+/// so offline catalogs and scheduled plans remain available across app restarts.
 class LocalDataCache {
-  /// Creates a [LocalDataCache] with optional pre-populated [initialCache] data.
-  LocalDataCache({Map<String, dynamic>? initialCache})
+  /// Creates a [LocalDataCache] with optional [initialCache] and [persistence].
+  LocalDataCache({Map<String, dynamic>? initialCache, this.persistence})
     : _store = initialCache != null
           ? Map<String, dynamic>.from(initialCache)
           : <String, dynamic>{};
 
-  // Internal storage mapping cache keys to deserialized JSON payloads.
+  static const String _storageKey = 'local_data_cache';
+
   final Map<String, dynamic> _store;
+
+  /// Optional persistence store backing offline cache across restarts.
+  final KeyValuePersistence? persistence;
 
   // Endpoint prefixes permitted for local offline caching (excludes journal notes).
   static const List<String> _permittedPrefixes = [
@@ -19,6 +29,27 @@ class LocalDataCache {
     '/api/v1/catalog/rhymes',
     '/api/v1/catalog/books',
   ];
+
+  /// Loads previously persisted cache entries into memory.
+  Future<void> hydrate() async {
+    final store = persistence;
+    if (store == null) return;
+    final stored = await store.readJson(_storageKey);
+    if (stored == null) return;
+    for (final entry in stored.entries) {
+      final basePath = entry.key.split('?').first;
+      if (isCacheablePath(basePath)) {
+        _store.putIfAbsent(entry.key, () => entry.value);
+      }
+    }
+  }
+
+  void _persistSnapshot() {
+    final store = persistence;
+    if (store == null) return;
+    final copy = Map<String, dynamic>.from(_store);
+    unawaited(store.writeJson(_storageKey, copy));
+  }
 
   /// Returns whether [path] is permitted for local offline caching.
   bool isCacheablePath(String path) {
@@ -52,22 +83,33 @@ class LocalDataCache {
     final basePath = key.split('?').first;
     if (!isCacheablePath(basePath)) return;
     _store[key] = jsonDecode(jsonEncode(data));
+    _persistSnapshot();
   }
 
   /// Returns whether cached data exists for [key].
   bool has(String key) => _store.containsKey(key);
 
   /// Removes any cached entry associated with [key].
-  void remove(String key) => _store.remove(key);
+  void remove(String key) {
+    _store.remove(key);
+    _persistSnapshot();
+  }
 
   /// Clears all cached entries across the application.
-  void clear() => _store.clear();
+  void clear() {
+    _store.clear();
+    final store = persistence;
+    if (store != null) {
+      unawaited(store.deleteKey(_storageKey));
+    }
+  }
 
   /// Clears cached child profiles and plans while keeping public catalog items.
   void clearChildData() {
     _store.removeWhere(
       (key, _) => key.contains('/children') || key.contains('/plans'),
     );
+    _persistSnapshot();
   }
 
   /// Number of currently cached dataset entries.
