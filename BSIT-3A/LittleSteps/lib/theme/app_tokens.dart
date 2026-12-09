@@ -74,8 +74,8 @@ abstract final class AppColors {
   /// Info status background color for metadata and provenance badges.
   static const statusInfo = Color(0xFFD9E8F7);
 
-  /// Info icon foreground color used alongside provenance citations.
-  static const infoIcon = Color(0xFF2B6CB0);
+  /// Info icon foreground color used alongside provenance citations (WCAG AA on [statusInfo]).
+  static const infoIcon = Color(0xFF1E5693);
 
   /// Caution status background color.
   static const statusCaution = surfaceAdvisory;
