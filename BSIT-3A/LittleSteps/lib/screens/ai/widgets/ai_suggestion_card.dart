@@ -65,7 +65,7 @@ class AiSuggestionCard extends StatelessWidget {
                       borderRadius: BorderRadius.circular(AppRadius.chip),
                     ),
                     child: Text(
-                      formalDomainLabel(activity.domain),
+                      friendlyDomainLabel(activity.domain),
                       style: theme.textTheme.bodySmall?.copyWith(
                         fontWeight: FontWeight.w600,
                         color: AppColors.textSecondary,

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../../../models/milestone.dart';
 import '../../../theme/app_tokens.dart';
-import '../../../widgets/horizontal_scroll_fade.dart';
 
 /// Tappable age-range selector displayed at the top of the Milestones tab.
 class MilestoneAgeBandSelector extends StatelessWidget {
@@ -294,30 +293,23 @@ class MilestoneDomainFilters extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return HorizontalScrollFade(
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.only(right: AppSpacing.space20),
-        child: Row(
-          children: [
-            _MilestoneDomainChip(
-              label: 'All',
-              selected: selectedDomain == null,
-              onSelected: () => onSelected(null),
-            ),
-            ...MilestoneDomain.values.map(
-              (domain) => Padding(
-                padding: const EdgeInsets.only(left: AppSpacing.space8),
-                child: _MilestoneDomainChip(
-                  label: domain.label,
-                  selected: selectedDomain == domain,
-                  onSelected: () => onSelected(domain),
-                ),
-              ),
-            ),
-          ],
+    return Wrap(
+      spacing: AppSpacing.space8,
+      runSpacing: AppSpacing.space8,
+      children: [
+        _MilestoneDomainChip(
+          label: 'All',
+          selected: selectedDomain == null,
+          onSelected: () => onSelected(null),
         ),
-      ),
+        ...MilestoneDomain.values.map(
+          (domain) => _MilestoneDomainChip(
+            label: domain.label,
+            selected: selectedDomain == domain,
+            onSelected: () => onSelected(domain),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -339,17 +331,6 @@ class _MilestoneDomainChip extends StatelessWidget {
       showCheckmark: false,
       label: Text(label),
       selected: selected,
-      selectedColor: AppColors.forest,
-      backgroundColor: AppColors.surfaceCard,
-      labelStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
-        color: selected ? AppColors.surfaceCard : AppColors.textPrimary,
-      ),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppRadius.chip),
-        side: BorderSide(
-          color: selected ? AppColors.forest : AppColors.borderSubtle,
-        ),
-      ),
       onSelected: (_) => onSelected(),
     );
   }

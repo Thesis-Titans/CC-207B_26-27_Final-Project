@@ -46,7 +46,7 @@ enum PlayLanguageOption {
   final String label;
 }
 
-/// Form card collecting time, setting, age band, language, and materials.
+/// Form card collecting time, setting, domain, age band, language, and materials.
 class AiIdeaFormCard extends StatelessWidget {
   /// Creates an [AiIdeaFormCard].
   const AiIdeaFormCard({
@@ -62,6 +62,8 @@ class AiIdeaFormCard extends StatelessWidget {
     required this.onAgeBandChanged,
     required this.onLanguageChanged,
     required this.onSubmit,
+    this.selectedDomain,
+    this.onDomainChanged,
     this.weatherHint,
     this.weatherCityLabel,
   });
@@ -99,11 +101,151 @@ class AiIdeaFormCard extends StatelessWidget {
   /// Callback invoked when the caregiver submits the form.
   final VoidCallback onSubmit;
 
+  /// Optional developmental domain filter (`null` for all domains).
+  final String? selectedDomain;
+
+  /// Callback invoked when the caregiver selects a play domain chip.
+  final ValueChanged<String?>? onDomainChanged;
+
   /// Optional weather guidance banner shown above the form inputs.
   final WeatherHint? weatherHint;
 
   /// Optional city label paired with [weatherHint] attribution.
   final String? weatherCityLabel;
+
+  Widget? _buildSettingWeatherNote(BuildContext context, WeatherHint? hint) {
+    if (hint == null || hint.isUnavailable) return null;
+    final theme = Theme.of(context);
+    final locationLabel =
+        (weatherCityLabel != null && weatherCityLabel!.isNotEmpty)
+        ? ' in $weatherCityLabel'
+        : '';
+
+    // Indoor suggested, but caregiver chose outdoor or mixed play.
+    if (hint.isIndoorSuggested && selectedSetting != PlaySetting.indoor) {
+      final isSevere = hint.isSevereWeather;
+      final isHeat = hint.advisoryReason == WeatherHint.reasonHeat;
+      final isThunderstorm =
+          hint.advisoryReason == WeatherHint.reasonThunderstorm;
+
+      final message = isSevere
+          ? (isHeat
+                ? 'Extreme heat is forecast$locationLabel. Consider staying indoors; we will ask you to confirm before showing outdoor ideas.'
+                : 'Stormy weather is forecast$locationLabel. Indoor play is safer right now; we will ask you to confirm before showing outdoor ideas.')
+          : (isHeat
+                ? 'High heat is expected$locationLabel. Prefer shade, frequent water breaks, or indoor play${selectedAgeBand == '0-5m' ? ' (keep infants out of direct sun)' : ''}.'
+                : (isThunderstorm
+                      ? 'Storms are expected$locationLabel. Consider a covered area or indoor play.'
+                      : 'Rain is expected$locationLabel. Consider a covered outdoor space or indoor play.'));
+
+      return Padding(
+        padding: const EdgeInsets.only(top: AppSpacing.space12),
+        child: Container(
+          padding: const EdgeInsets.all(AppSpacing.space12),
+          decoration: BoxDecoration(
+            color: isSevere
+                ? AppColors.surfaceError
+                : AppColors.surfaceAdvisory,
+            borderRadius: BorderRadius.circular(AppRadius.chip),
+            border: Border.all(
+              color: isSevere
+                  ? AppColors.borderError
+                  : AppColors.borderAdvisory,
+            ),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                isSevere
+                    ? Icons.warning_amber_rounded
+                    : Icons.info_outline_rounded,
+                size: 18,
+                color: isSevere ? AppColors.textError : AppColors.textPrimary,
+              ),
+              const SizedBox(width: AppSpacing.space8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      message,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: isSevere
+                            ? AppColors.textError
+                            : AppColors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.space4),
+                    TextButton(
+                      onPressed: () => onSettingChanged(PlaySetting.indoor),
+                      style: TextButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        minimumSize: const Size(0, 36),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: const Text('Use indoor ideas instead'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    // Outdoor suggested (mild weather), and caregiver chose indoor play.
+    if (hint.isOutdoorSuggested && selectedSetting == PlaySetting.indoor) {
+      return Padding(
+        padding: const EdgeInsets.only(top: AppSpacing.space12),
+        child: Container(
+          padding: const EdgeInsets.all(AppSpacing.space12),
+          decoration: BoxDecoration(
+            color: AppColors.softGreen,
+            borderRadius: BorderRadius.circular(AppRadius.chip),
+            border: Border.all(color: AppColors.borderSubtle),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(
+                Icons.wb_sunny_outlined,
+                size: 18,
+                color: AppColors.forest,
+              ),
+              const SizedBox(width: AppSpacing.space8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Weather$locationLabel looks pleasant for outdoor play today. Staying indoors is always fine whenever it suits your routine.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.space4),
+                    TextButton(
+                      onPressed: () => onSettingChanged(PlaySetting.outdoor),
+                      style: TextButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        minimumSize: const Size(0, 36),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: const Text('Switch to outdoor ideas'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return null;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -150,6 +292,7 @@ class AiIdeaFormCard extends StatelessWidget {
             const SizedBox(height: AppSpacing.space8),
             Wrap(
               spacing: AppSpacing.space8,
+              runSpacing: AppSpacing.space8,
               children: timeOptions.map((mins) {
                 return ChoiceChip(
                   label: Text('$mins min'),
@@ -165,6 +308,7 @@ class AiIdeaFormCard extends StatelessWidget {
             const SizedBox(height: AppSpacing.space8),
             Wrap(
               spacing: AppSpacing.space8,
+              runSpacing: AppSpacing.space8,
               children: PlaySettingOption.values.map((opt) {
                 return ChoiceChip(
                   label: Text(opt.label),
@@ -175,6 +319,34 @@ class AiIdeaFormCard extends StatelessWidget {
                 );
               }).toList(),
             ),
+            ?_buildSettingWeatherNote(context, hint),
+            if (onDomainChanged != null) ...[
+              const SizedBox(height: AppSpacing.space16),
+              Text('Kind of play', style: sectionLabelStyle),
+              const SizedBox(height: AppSpacing.space8),
+              Wrap(
+                spacing: AppSpacing.space8,
+                runSpacing: AppSpacing.space8,
+                children: [
+                  ChoiceChip(
+                    label: const Text('All'),
+                    selected: selectedDomain == null,
+                    onSelected: (selected) {
+                      if (selected) onDomainChanged!(null);
+                    },
+                  ),
+                  ...developmentalDomains.map(
+                    (domain) => ChoiceChip(
+                      label: Text(domain.$2),
+                      selected: selectedDomain == domain.$1,
+                      onSelected: (selected) {
+                        if (selected) onDomainChanged!(domain.$1);
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ],
             const SizedBox(height: AppSpacing.space16),
             Text('Child age range', style: sectionLabelStyle),
             const SizedBox(height: AppSpacing.space8),
@@ -203,6 +375,7 @@ class AiIdeaFormCard extends StatelessWidget {
             const SizedBox(height: AppSpacing.space8),
             Wrap(
               spacing: AppSpacing.space8,
+              runSpacing: AppSpacing.space8,
               children: PlayLanguageOption.values.map((opt) {
                 return ChoiceChip(
                   label: Text(opt.label),

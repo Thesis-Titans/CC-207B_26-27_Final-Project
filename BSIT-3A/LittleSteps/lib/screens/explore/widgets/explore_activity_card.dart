@@ -66,22 +66,7 @@ class ExploreActivityCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    height: 112,
-                    width: double.infinity,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(AppRadius.control),
-                      border: Border.all(color: AppColors.borderSubtle),
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: Image.asset(
-                      'assets/images/catalog_cover.png',
-                      width: double.infinity,
-                      height: double.infinity,
-                      fit: BoxFit.cover,
-                      semanticLabel: '',
-                    ),
-                  ),
+                  _DomainCardAccent(domain: activity.domain),
                   const SizedBox(height: AppSpacing.space12),
                   Text(activity.title, style: theme.textTheme.titleMedium),
                   const SizedBox(height: AppSpacing.space4),
@@ -91,9 +76,11 @@ class ExploreActivityCard extends StatelessWidget {
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
-                  const SizedBox(height: AppSpacing.space12),
+                  const SizedBox(height: AppSpacing.space8),
                   Text(
                     activity.instructions.join(' '),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodyMedium,
                   ),
                   const SizedBox(height: AppSpacing.space12),
@@ -330,13 +317,13 @@ class ReviewProvenanceBadge extends StatelessWidget {
       borderRadius: BorderRadius.circular(AppRadius.chip),
       child: Container(
         width: double.infinity,
-        constraints: const BoxConstraints(minHeight: 36),
+        constraints: const BoxConstraints(minHeight: AppSizes.touchTarget),
         padding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.space12,
           vertical: AppSpacing.space8,
         ),
         decoration: BoxDecoration(
-          color: statusColors.infoBackground,
+          color: AppColors.surfaceCanvas,
           border: Border.all(color: AppColors.borderSubtle),
           borderRadius: BorderRadius.circular(AppRadius.chip),
         ),
@@ -380,6 +367,63 @@ class ReviewProvenanceBadge extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _DomainCardAccent extends StatelessWidget {
+  const _DomainCardAccent({required this.domain});
+
+  final String domain;
+
+  @override
+  Widget build(BuildContext context) {
+    final (icon, background, foreground) = switch (domain) {
+      'cognitive' => (
+        Icons.lightbulb_outline,
+        AppColors.surfaceAdvisory,
+        AppColors.textPrimary,
+      ),
+      'motor' => (
+        Icons.directions_run_outlined,
+        AppColors.softGreen,
+        AppColors.forest,
+      ),
+      'language' => (
+        Icons.chat_bubble_outline,
+        AppColors.statusInfo,
+        AppColors.infoIcon,
+      ),
+      'socioEmotional' => (
+        Icons.favorite_border,
+        AppColors.cream,
+        AppColors.forest,
+      ),
+      _ => (Icons.extension_outlined, AppColors.softGreen, AppColors.forest),
+    };
+
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.space12,
+        vertical: AppSpacing.space8,
+      ),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(AppRadius.control),
+        border: Border.all(color: AppColors.borderSubtle),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 18, color: foreground),
+          const SizedBox(width: AppSpacing.space8),
+          Text(
+            friendlyDomainLabel(domain),
+            style: Theme.of(context).textTheme.labelMedium
+                ?.copyWith(color: foreground, fontWeight: FontWeight.w600),
+          ),
+        ],
       ),
     );
   }

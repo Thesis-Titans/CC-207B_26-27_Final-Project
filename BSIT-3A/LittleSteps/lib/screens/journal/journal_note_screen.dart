@@ -8,6 +8,7 @@ import '../../services/api_client.dart';
 import '../../services/journal_service.dart';
 import '../../theme/app_tokens.dart';
 import '../../widgets/auth_scope.dart';
+import '../../widgets/responsive_layout.dart';
 import '../../widgets/state_views.dart';
 import 'widgets/journal_widgets.dart';
 
@@ -294,93 +295,95 @@ class _JournalNoteScreenState extends State<JournalNoteScreen> {
     final theme = Theme.of(context);
     final dateError = _fieldErrors['entryDate'];
 
-    return Form(
-      key: _formKey,
-      child: ListView(
-        padding: const EdgeInsets.all(AppSpacing.space16),
-        children: [
-          // Place the privacy boundary notice above the text input.
-          const JournalPrivacyNotice(),
-          const SizedBox(height: AppSpacing.space16),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: OutlinedButton.icon(
-              onPressed: _saving ? null : _pickDate,
-              icon: const Icon(Icons.calendar_today, size: 18),
-              label: Text(DateFormat.yMMMd().format(_date)),
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size(0, AppSizes.touchTarget),
+    return ResponsiveContentBox(
+      child: Form(
+        key: _formKey,
+        child: ListView(
+          padding: const EdgeInsets.all(AppSpacing.space16),
+          children: [
+            // Place the privacy boundary notice above the text input.
+            const JournalPrivacyNotice(),
+            const SizedBox(height: AppSpacing.space16),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                onPressed: _saving ? null : _pickDate,
+                icon: const Icon(Icons.calendar_today, size: 18),
+                label: Text(DateFormat.yMMMd().format(_date)),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, AppSizes.touchTarget),
+                ),
               ),
             ),
-          ),
-          if (dateError != null) ...[
-            const SizedBox(height: AppSpacing.space4),
-            Text(
-              dateError,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: AppColors.textError,
+            if (dateError != null) ...[
+              const SizedBox(height: AppSpacing.space4),
+              Text(
+                dateError,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: AppColors.textError,
+                ),
               ),
-            ),
-          ],
-          const SizedBox(height: AppSpacing.space16),
-          TextFormField(
-            controller: _contentController,
-            enabled: !_saving,
-            keyboardType: TextInputType.multiline,
-            minLines: 4,
-            maxLines: 8,
-            // Shows the "123/2000" counter without cutting pasted text, so
-            // the validator can explain the limit instead.
-            maxLength: maxJournalLength,
-            maxLengthEnforcement: MaxLengthEnforcement.none,
-            decoration: InputDecoration(
-              labelText: 'What did you notice?',
-              alignLabelWithHint: true,
-              errorText: _fieldErrors['content'],
-            ),
-            validator: validateJournalContent,
-            onChanged: (_) {
-              if (_fieldErrors.containsKey('content')) {
-                setState(() {
-                  _fieldErrors = Map.of(_fieldErrors)..remove('content');
-                });
-              }
-            },
-          ),
-          const SizedBox(height: AppSpacing.space16),
-          if (_offline) ...[
-            const OfflineStatusCard(
-              message: 'Reconnect to save changes. Your note is kept here.',
-              trailing: JournalPrivateBadge(filled: false),
+            ],
+            const SizedBox(height: AppSpacing.space16),
+            TextFormField(
+              controller: _contentController,
+              enabled: !_saving,
+              keyboardType: TextInputType.multiline,
+              minLines: 4,
+              maxLines: 8,
+              // Shows the "123/2000" counter without cutting pasted text, so
+              // the validator can explain the limit instead.
+              maxLength: maxJournalLength,
+              maxLengthEnforcement: MaxLengthEnforcement.none,
+              decoration: InputDecoration(
+                labelText: 'What did you notice?',
+                alignLabelWithHint: true,
+                errorText: _fieldErrors['content'],
+              ),
+              validator: validateJournalContent,
+              onChanged: (_) {
+                if (_fieldErrors.containsKey('content')) {
+                  setState(() {
+                    _fieldErrors = Map.of(_fieldErrors)..remove('content');
+                  });
+                }
+              },
             ),
             const SizedBox(height: AppSpacing.space16),
-          ],
-          if (_errorMessage != null) ...[
-            Text(
-              _errorMessage!,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: AppColors.textError,
+            if (_offline) ...[
+              const OfflineStatusCard(
+                message: 'Reconnect to save changes. Your note is kept here.',
+                trailing: JournalPrivateBadge(filled: false),
+              ),
+              const SizedBox(height: AppSpacing.space16),
+            ],
+            if (_errorMessage != null) ...[
+              Text(
+                _errorMessage!,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: AppColors.textError,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.space16),
+            ],
+            SizedBox(
+              height: AppSizes.touchTarget,
+              child: FilledButton(
+                onPressed: _saving ? null : _submit,
+                child: _saving
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.5,
+                          color: AppColors.surfaceCard,
+                        ),
+                      )
+                    : const Text('Save note'),
               ),
             ),
-            const SizedBox(height: AppSpacing.space16),
           ],
-          SizedBox(
-            height: AppSizes.touchTarget,
-            child: FilledButton(
-              onPressed: _saving ? null : _submit,
-              child: _saving
-                  ? const SizedBox(
-                      width: 22,
-                      height: 22,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.5,
-                        color: AppColors.surfaceCard,
-                      ),
-                    )
-                  : const Text('Save note'),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

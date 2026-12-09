@@ -1,6 +1,18 @@
 import '../models/book.dart';
 import 'api_client.dart';
 
+/// Result of a storybook search including any age-filtering notice.
+class BookSearchResult {
+  /// Creates a [BookSearchResult].
+  const BookSearchResult({required this.books, this.filteredNotice});
+
+  /// Matching early-childhood books returned by the catalog proxy.
+  final List<BookItem> books;
+
+  /// Optional caregiver notice when a query or results were filtered for ages 0 to 5.
+  final String? filteredNotice;
+}
+
 /// Loads catalog books and manages a child's saved bookshelf.
 class BooksService {
   /// Creates a [BooksService].
@@ -52,9 +64,31 @@ class BooksService {
         .toList();
   }
 
-  /// Searches the Open Library proxy catalog for books matching [query].
-  Future<List<BookItem>> searchBooks(String query, {int limit = 12}) async {
-    final queryParams = {'q': query, 'limit': limit.toString()};
+  /// Searches the Open Library proxy catalog for early-childhood books matching [query].
+  Future<List<BookItem>> searchBooks(
+    String query, {
+    int limit = 12,
+    String? ageBand,
+  }) async {
+    final result = await searchBooksWithMeta(
+      query,
+      limit: limit,
+      ageBand: ageBand,
+    );
+    return result.books;
+  }
+
+  /// Searches the Open Library proxy catalog and returns both books and any filter notice.
+  Future<BookSearchResult> searchBooksWithMeta(
+    String query, {
+    int limit = 12,
+    String? ageBand,
+  }) async {
+    final queryParams = <String, String>{
+      'q': query,
+      'limit': limit.toString(),
+      if (ageBand != null && ageBand.isNotEmpty) 'ageBand': ageBand,
+    };
 
     final data = await apiClient.get(
       '/api/v1/catalog/books/search',
@@ -62,9 +96,11 @@ class BooksService {
     ) as Map<String, dynamic>;
 
     final booksRaw = data['books'] as List<dynamic>? ?? [];
-    return booksRaw
+    final books = booksRaw
         .map((b) => BookItem.fromJson(b as Map<String, dynamic>))
         .toList();
+    final filteredNotice = data['filteredNotice'] as String?;
+    return BookSearchResult(books: books, filteredNotice: filteredNotice);
   }
 
   /// Fetches books saved to the bookshelf for [childId].

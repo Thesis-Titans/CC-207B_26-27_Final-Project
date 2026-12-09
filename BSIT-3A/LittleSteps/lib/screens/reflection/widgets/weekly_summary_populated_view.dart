@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../../models/summary.dart';
 import '../../../theme/app_tokens.dart';
-import '../../../utils/domain_labels.dart';
 import '../../../widgets/responsive_layout.dart';
+import 'weekly_domain_chart.dart';
 
 /// Populated weekly reflection summary displaying counts, domains, and prompt.
 class WeeklySummaryPopulatedView extends StatelessWidget {
@@ -90,7 +90,11 @@ class WeeklySummaryPopulatedView extends StatelessWidget {
             ),
           ),
           const SizedBox(height: AppSpacing.space12),
-          ..._buildDomainRows(theme, summary.domainDistribution),
+          WeeklyDomainChart(
+            distribution: summary.domainDistribution,
+            completedCount: summary.completedActivityCount,
+            totalPlannedCount: summary.totalPlannedActivities,
+          ),
         ],
       ),
     );
@@ -149,44 +153,6 @@ class WeeklySummaryPopulatedView extends StatelessWidget {
         verticalSpacing: AppSpacing.space16,
       ),
     );
-  }
-
-  List<Widget> _buildDomainRows(
-    ThemeData theme,
-    Map<String, int> distribution,
-  ) {
-    return developmentalDomains.map((domain) {
-      final count = distribution[domain.$1] ?? 0;
-      final countText = count == 0
-          ? 'None this week'
-          : count == 1
-          ? '1 activity'
-          : '$count activities';
-
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppSpacing.space8),
-        child: Row(
-          children: [
-            Text(
-              domain.$2,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-            const Spacer(),
-            Text(
-              countText,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: count == 0
-                    ? AppColors.textTertiary
-                    : AppColors.textPrimary,
-                fontWeight: count == 0 ? FontWeight.normal : FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
-      );
-    }).toList();
   }
 }
 

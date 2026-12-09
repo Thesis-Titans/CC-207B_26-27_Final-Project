@@ -56,8 +56,10 @@ class MilestonePromptCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: AppSpacing.space8),
-                SizedBox(
-                  height: 36,
+                ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minHeight: AppSizes.touchTarget,
+                  ),
                   child: isObserved
                       ? OutlinedButton(
                           style: OutlinedButton.styleFrom(

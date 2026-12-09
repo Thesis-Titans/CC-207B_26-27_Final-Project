@@ -13,6 +13,9 @@ class TodayActivityCard extends StatelessWidget {
     required this.plan,
     required this.activity,
     required this.onCompleteToggle,
+    this.onCancel,
+    this.onRescheduleTomorrow,
+    this.onReschedulePickDate,
   });
 
   /// Scheduled plan item tracking completion state and custom activity metadata.
@@ -24,7 +27,16 @@ class TodayActivityCard extends StatelessWidget {
   /// Callback invoked when the caregiver toggles activity completion.
   final VoidCallback onCompleteToggle;
 
-  String _formatDomain(String domain) => formalDomainLabel(domain);
+  /// Optional callback invoked when the caregiver cancels this planned activity.
+  final VoidCallback? onCancel;
+
+  /// Optional callback invoked to move this planned activity to tomorrow.
+  final VoidCallback? onRescheduleTomorrow;
+
+  /// Optional callback invoked to reschedule this planned activity to a chosen date.
+  final VoidCallback? onReschedulePickDate;
+
+  String _formatDomain(String domain) => friendlyDomainLabel(domain);
 
   String _formatSetting(String setting) => formatSettingLabel(setting);
 
@@ -312,17 +324,82 @@ class TodayActivityCard extends StatelessWidget {
       );
     }
 
-    return Semantics(
-      label: 'Mark ${activity.title} complete',
-      child: OutlinedButton(
-        onPressed: onCompleteToggle,
-        style: OutlinedButton.styleFrom(
-          minimumSize: const Size(AppSizes.touchTarget, AppSizes.touchTarget),
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.space12),
-          side: const BorderSide(color: AppColors.forest),
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Semantics(
+          label: 'Mark ${activity.title} complete',
+          child: OutlinedButton(
+            onPressed: onCompleteToggle,
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(
+                AppSizes.touchTarget,
+                AppSizes.touchTarget,
+              ),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.space12,
+              ),
+              side: const BorderSide(color: AppColors.forest),
+            ),
+            child: const Text('Mark complete'),
+          ),
         ),
-        child: const Text('Mark complete'),
-      ),
+        if (onCancel != null ||
+            onRescheduleTomorrow != null ||
+            onReschedulePickDate != null)
+          PopupMenuButton<String>(
+            tooltip: 'More options for ${activity.title}',
+            icon: const Icon(Icons.more_vert, color: AppColors.textSecondary),
+            constraints: const BoxConstraints(minWidth: 180),
+            onSelected: (value) {
+              if (value == 'tomorrow') {
+                onRescheduleTomorrow?.call();
+              } else if (value == 'pick_date') {
+                onReschedulePickDate?.call();
+              } else if (value == 'cancel') {
+                onCancel?.call();
+              }
+            },
+            itemBuilder: (_) => [
+              if (onRescheduleTomorrow != null)
+                const PopupMenuItem<String>(
+                  value: 'tomorrow',
+                  child: ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.schedule),
+                    title: Text('Move to tomorrow'),
+                  ),
+                ),
+              if (onReschedulePickDate != null)
+                const PopupMenuItem<String>(
+                  value: 'pick_date',
+                  child: ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.calendar_today_outlined),
+                    title: Text('Pick another date'),
+                  ),
+                ),
+              if (onCancel != null)
+                const PopupMenuItem<String>(
+                  value: 'cancel',
+                  child: ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      Icons.close_rounded,
+                      color: AppColors.textError,
+                    ),
+                    title: Text(
+                      'Cancel activity',
+                      style: TextStyle(color: AppColors.textError),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+      ],
     );
   }
 }

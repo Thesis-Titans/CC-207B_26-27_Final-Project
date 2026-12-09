@@ -611,6 +611,159 @@ class _TodayScreenState extends State<TodayScreen> {
     }
   }
 
+  Future<void> _cancelPlan(PlanItem plan, Activity activity) async {
+    if (_pendingPlanIds.contains(plan.id)) return;
+    final previousIndex = _plans.indexWhere((p) => p.id == plan.id);
+    if (previousIndex == -1) return;
+
+    _pendingPlanIds.add(plan.id);
+    setState(() {
+      _plans.removeAt(previousIndex);
+      if (_plans.isEmpty) {
+        _viewState = TodayViewState.empty;
+      }
+    });
+
+    try {
+      await _resolvePlanService().deletePlan(
+        childId: _effectiveChildId,
+        planId: plan.id,
+      );
+      if (!mounted) return;
+      _announce('${activity.title} removed from today\'s plan');
+
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Removed ${activity.title} from today\'s plan'),
+          duration: AppMotion.snackbarUndo,
+          action: SnackBarAction(
+            label: 'Undo',
+            textColor: AppColors.cream,
+            onPressed: () => _restoreCanceledPlan(plan, activity),
+          ),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        final insertAt = previousIndex.clamp(0, _plans.length);
+        _plans.insert(insertAt, plan);
+        _viewState = TodayViewState.ready;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not cancel this activity. Please try again.'),
+          duration: AppMotion.snackbarDefault,
+          backgroundColor: AppColors.error,
+        ),
+      );
+    } finally {
+      _pendingPlanIds.remove(plan.id);
+    }
+  }
+
+  Future<void> _restoreCanceledPlan(PlanItem plan, Activity activity) async {
+    try {
+      final recreated = await _resolvePlanService().addActivityToPlan(
+        childId: _effectiveChildId,
+        activityId: plan.activityId,
+        scheduledDate: plan.scheduledDate,
+        durationMinutes: plan.durationMinutes,
+        customActivity: plan.customActivity,
+      );
+      if (!mounted) return;
+      setState(() {
+        _plans.add(recreated);
+        _viewState = TodayViewState.ready;
+      });
+      _announce('Restored ${activity.title} to today\'s plan');
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not restore this activity. Please try again.'),
+          duration: AppMotion.snackbarDefault,
+        ),
+      );
+    }
+  }
+
+  Future<void> _reschedulePlan(
+    PlanItem plan,
+    Activity activity, {
+    required bool pickDate,
+  }) async {
+    if (_pendingPlanIds.contains(plan.id)) return;
+    final now = DateTime.now();
+    final tomorrow = DateTime(now.year, now.month, now.day + 1);
+    DateTime targetDate = tomorrow;
+
+    if (pickDate) {
+      final picked = await showDatePicker(
+        context: context,
+        initialDate: tomorrow,
+        firstDate: tomorrow,
+        lastDate: DateTime(now.year, now.month, now.day + 60),
+        helpText: 'Move activity to another day',
+      );
+      if (picked == null || !mounted) return;
+      targetDate = picked;
+    }
+
+    final formattedDate =
+        '${targetDate.year.toString().padLeft(4, '0')}-'
+        '${targetDate.month.toString().padLeft(2, '0')}-'
+        '${targetDate.day.toString().padLeft(2, '0')}';
+
+    final previousIndex = _plans.indexWhere((p) => p.id == plan.id);
+    if (previousIndex == -1) return;
+
+    _pendingPlanIds.add(plan.id);
+    setState(() {
+      _plans.removeAt(previousIndex);
+      if (_plans.isEmpty) {
+        _viewState = TodayViewState.empty;
+      }
+    });
+
+    try {
+      await _resolvePlanService().reschedulePlan(
+        childId: _effectiveChildId,
+        planId: plan.id,
+        scheduledDate: formattedDate,
+      );
+      if (!mounted) return;
+      final label = pickDate ? formattedDate : 'tomorrow';
+      _announce('Moved ${activity.title} to $label');
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Moved ${activity.title} to $label'),
+          duration: AppMotion.snackbarDefault,
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        final insertAt = previousIndex.clamp(0, _plans.length);
+        _plans.insert(insertAt, plan);
+        _viewState = TodayViewState.ready;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Could not reschedule this activity. Please try again.',
+          ),
+          duration: AppMotion.snackbarDefault,
+          backgroundColor: AppColors.error,
+        ),
+      );
+    } finally {
+      _pendingPlanIds.remove(plan.id);
+    }
+  }
+
   void _dismissAdvisory() {
     setState(() {
       _advisorySeen = true;
@@ -840,7 +993,14 @@ class _TodayScreenState extends State<TodayScreen> {
             return TodayActivityCard(
               plan: plan,
               activity: activity,
-              onCompleteToggle: () => _markComplete(plan, activity),
+              onCompleteToggle: () => plan.isCompleted
+                  ? _undoComplete(plan, activity)
+                  : _markComplete(plan, activity),
+              onCancel: () => _cancelPlan(plan, activity),
+              onRescheduleTomorrow: () =>
+                  _reschedulePlan(plan, activity, pickDate: false),
+              onReschedulePickDate: () =>
+                  _reschedulePlan(plan, activity, pickDate: true),
             );
           }),
         SizedBox(
@@ -874,6 +1034,7 @@ class _TodayScreenState extends State<TodayScreen> {
               if (showWeather)
                 WeatherHintBanner(
                   hint: hint,
+                  cityLabel: AuthScope.maybeOf(context)?.weatherLocation?.name,
                   margin: const EdgeInsets.only(bottom: AppSpacing.space16),
                   onDismiss: () => setState(() => _weatherDismissed = true),
                   onFindIdeas: _openWeatherIdeaHelper,

@@ -828,7 +828,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Socio-emotional'), findsOneWidget);
+        expect(find.text('Feelings'), findsOneWidget);
         expect(find.text('Indoor or outdoor'), findsOneWidget);
         expect(find.text('1 material'), findsOneWidget);
       },

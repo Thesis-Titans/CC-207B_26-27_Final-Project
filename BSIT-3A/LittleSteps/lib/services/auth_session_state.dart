@@ -1,23 +1,37 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../models/auth_user.dart';
 import '../models/child.dart';
 import '../models/weather.dart';
 import 'auth_service.dart';
+import 'local_persistence.dart';
 
-/// Manages the in-memory authentication session and active child profile.
+/// Manages the authentication session, preferences, and active child profile.
 ///
-/// Coordinates user authentication status and the currently selected child profile
-/// across the application without persisting credentials in plaintext storage.
+/// Keeps auth credentials in memory without plaintext disk storage while
+/// optionally persisting non-sensitive preferences such as the selected
+/// weather city via [KeyValuePersistence].
 class AuthSessionState extends ChangeNotifier {
-  /// Creates an [AuthSessionState] with the provided [authService] and optional [onClearCache].
-  AuthSessionState({required this.authService, this.onClearCache});
+  /// Creates an [AuthSessionState] with the provided [authService], optional
+  /// [onClearCache], and optional [preferences] store.
+  AuthSessionState({
+    required this.authService,
+    this.onClearCache,
+    this.preferences,
+  });
+
+  static const String _prefsKey = 'caregiver_preferences';
 
   /// The underlying authentication service.
   final AuthService authService;
 
   /// Optional callback invoked on sign-out or session expiry to clear local caches.
   final VoidCallback? onClearCache;
+
+  /// Optional persistence store for non-sensitive caregiver preferences.
+  final KeyValuePersistence? preferences;
 
   AuthUser? _currentUser;
   Child? _activeChild;
@@ -111,12 +125,32 @@ class AuthSessionState extends ChangeNotifier {
   /// Active ID token for API authorization.
   String? get idToken => _currentUser?.idToken;
 
+  /// Restores persisted non-sensitive preferences such as the weather city.
+  Future<void> hydratePreferences() async {
+    final prefs = preferences;
+    if (prefs == null) return;
+    final stored = await prefs.readJson(_prefsKey);
+    if (stored == null || !stored.containsKey('weatherCity')) return;
+    final rawCity = stored['weatherCity'] as String?;
+    final nextLocation = rawCity == null
+        ? null
+        : WeatherLocation.byName(rawCity);
+    if (_weatherLocation != nextLocation) {
+      _weatherLocation = nextLocation;
+      notifyListeners();
+    }
+  }
+
   /// Updates the city used for optional play-weather hints.
   ///
   /// Pass `null` to disable weather hints across the app.
   void setWeatherLocation(WeatherLocation? location) {
     if (_weatherLocation == location) return;
     _weatherLocation = location;
+    final prefs = preferences;
+    if (prefs != null) {
+      unawaited(prefs.writeJson(_prefsKey, {'weatherCity': location?.name}));
+    }
     notifyListeners();
   }
 

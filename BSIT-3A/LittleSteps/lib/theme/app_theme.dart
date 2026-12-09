@@ -162,6 +162,23 @@ abstract final class AppTheme {
       fontFamily: AppTypography.fontFamily,
       scaffoldBackgroundColor: AppColors.surfaceCanvas,
       extensions: const [AppStatusColors.light],
+      chipTheme: ChipThemeData(
+        backgroundColor: AppColors.surfaceCard,
+        selectedColor: AppColors.forest,
+        checkmarkColor: AppColors.surfaceCard,
+        side: const BorderSide(color: AppColors.borderSubtle),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.chip),
+        ),
+        labelStyle: WidgetStateTextStyle.resolveWith((states) {
+          final isSelected = states.contains(WidgetState.selected);
+          return TextStyle(
+            fontSize: 14,
+            fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+            color: isSelected ? AppColors.surfaceCard : AppColors.textPrimary,
+          );
+        }),
+      ),
       appBarTheme: const AppBarTheme(
         backgroundColor: AppColors.surfaceCanvas,
         scrolledUnderElevation: 0,

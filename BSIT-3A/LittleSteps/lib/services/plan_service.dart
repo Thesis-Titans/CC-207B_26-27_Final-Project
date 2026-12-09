@@ -59,6 +59,19 @@ class PlanService {
     return PlanItem.fromJson(data);
   }
 
+  /// Updates a plan's [scheduledDate] (`YYYY-MM-DD`).
+  Future<PlanItem> reschedulePlan({
+    required String childId,
+    required String planId,
+    required String scheduledDate,
+  }) async {
+    final data = await apiClient.patch(
+      '${_base(childId)}/$planId',
+      body: {'scheduledDate': scheduledDate},
+    ) as Map<String, dynamic>;
+    return PlanItem.fromJson(data);
+  }
+
   /// Removes a plan.
   Future<void> deletePlan({
     required String childId,
