@@ -1,16 +1,23 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:littlesteps/models/auth_user.dart';
 import 'package:littlesteps/models/weather.dart';
 import 'package:littlesteps/screens/account/settings_screen.dart';
 import 'package:littlesteps/screens/ai/ai_suggestions_screen.dart';
+import 'package:littlesteps/screens/ai/widgets/ai_idea_form_card.dart';
 import 'package:littlesteps/screens/today/today_screen.dart';
+import 'package:littlesteps/services/ai_service.dart';
 import 'package:littlesteps/services/api_client.dart';
 import 'package:littlesteps/services/auth_service.dart';
 import 'package:littlesteps/services/auth_session_state.dart';
 import 'package:littlesteps/services/catalog_service.dart';
+import 'package:littlesteps/services/plan_service.dart';
 import 'package:littlesteps/theme/app_theme.dart';
+import 'package:littlesteps/utils/domain_labels.dart';
 import 'package:littlesteps/widgets/auth_scope.dart';
 
 class _NoopAuthService implements AuthService {
@@ -291,6 +298,191 @@ void main() {
         expect(catalog.callCount, 1);
         expect(find.text('Good weather for outdoor play'), findsNothing);
         expect(find.text('Find outdoor ideas'), findsNothing);
+      },
+    );
+  });
+
+  group('Weather override guidance', () {
+    testWidgets(
+      'shows inline caution note for moderate rain when outdoor is chosen',
+      (tester) async {
+        final controller = TextEditingController();
+        addTearDown(controller.dispose);
+        var selectedSetting = PlaySetting.outdoor;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.light(),
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: StatefulBuilder(
+                  builder: (context, setState) => AiIdeaFormCard(
+                    timeOptions: const [10, 15],
+                    selectedTimeMinutes: 15,
+                    selectedSetting: selectedSetting,
+                    selectedAgeBand: '12-23m',
+                    selectedLanguage: 'en',
+                    materialsController: controller,
+                    weatherHint: const WeatherHint(
+                      condition: 'rain',
+                      rainChance: 70,
+                      heatFlag: false,
+                      suggestedSetting: PlaySetting.indoor,
+                      hint: 'Rain likely this afternoon · Indoor ideas',
+                      attribution: 'Weather data by Open-Meteo.com',
+                      advisoryLevel: WeatherHint.advisoryCaution,
+                      advisoryReason: WeatherHint.reasonRain,
+                    ),
+                    weatherCityLabel: 'Iloilo City',
+                    onTimeChanged: (_) {},
+                    onSettingChanged: (val) =>
+                        setState(() => selectedSetting = val),
+                    onAgeBandChanged: (_) {},
+                    onLanguageChanged: (_) {},
+                    onSubmit: () {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        expect(
+          find.textContaining('Rain is expected in Iloilo City'),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Use indoor ideas instead'));
+        await tester.pumpAndSettle();
+        expect(selectedSetting, PlaySetting.indoor);
+      },
+    );
+
+    testWidgets(
+      'shows informational hint when indoor is chosen on pleasant outdoor weather',
+      (tester) async {
+        final controller = TextEditingController();
+        addTearDown(controller.dispose);
+        var selectedSetting = PlaySetting.indoor;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.light(),
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: StatefulBuilder(
+                  builder: (context, setState) => AiIdeaFormCard(
+                    timeOptions: const [10, 15],
+                    selectedTimeMinutes: 15,
+                    selectedSetting: selectedSetting,
+                    selectedAgeBand: '12-23m',
+                    selectedLanguage: 'en',
+                    materialsController: controller,
+                    weatherHint: const WeatherHint(
+                      condition: 'clear',
+                      rainChance: 5,
+                      heatFlag: false,
+                      suggestedSetting: PlaySetting.outdoor,
+                      hint: 'Good weather for outdoor play · Outdoor ideas',
+                      attribution: 'Weather data by Open-Meteo.com',
+                      advisoryLevel: WeatherHint.advisoryNone,
+                      advisoryReason: WeatherHint.reasonNone,
+                    ),
+                    weatherCityLabel: 'Cebu City',
+                    onTimeChanged: (_) {},
+                    onSettingChanged: (val) =>
+                        setState(() => selectedSetting = val),
+                    onAgeBandChanged: (_) {},
+                    onLanguageChanged: (_) {},
+                    onSubmit: () {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        expect(
+          find.textContaining('Weather in Cebu City looks pleasant'),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Switch to outdoor ideas'));
+        await tester.pumpAndSettle();
+        expect(selectedSetting, PlaySetting.outdoor);
+      },
+    );
+
+    testWidgets(
+      'prompts confirmation dialog on severe thunderstorm override and switches to indoor',
+      (tester) async {
+        String? sentSetting;
+        final mockClient = MockClient((request) async {
+          if (request.url.path == '/api/v1/catalog/weather') {
+            return http.Response(
+              jsonEncode({
+                'condition': 'thunderstorm',
+                'rainChance': 90,
+                'heatFlag': false,
+                'advisoryLevel': 'warning',
+                'advisoryReason': 'thunderstorm',
+                'suggestedSetting': 'indoor',
+                'hint': 'Stormy weather ahead · Indoor play advised',
+                'provenance': {
+                  'source': 'Open-Meteo',
+                  'attribution': 'Weather data by Open-Meteo.com',
+                  'license': 'CC BY 4.0',
+                },
+              }),
+              200,
+            );
+          }
+          if (request.url.path == '/api/v1/ai/recommendations') {
+            final body = jsonDecode(request.body) as Map<String, dynamic>;
+            sentSetting = body['setting'] as String?;
+            return http.Response(
+              jsonEncode({
+                'source': 'catalog_fallback',
+                'tier': 3,
+                'suggestions': [],
+              }),
+              200,
+            );
+          }
+          return http.Response(jsonEncode({'items': []}), 200);
+        });
+
+        final apiClient = ApiClient(
+          baseUrl: 'http://test',
+          httpClient: mockClient,
+        );
+        final session = AuthSessionState(authService: _NoopAuthService());
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.light(),
+            home: AuthScope(
+              sessionState: session,
+              apiClient: apiClient,
+              child: AiSuggestionsScreen(
+                initialSetting: PlaySetting.outdoor,
+                aiService: AiService(apiClient: apiClient),
+                catalogService: CatalogService(apiClient: apiClient),
+                planService: PlanService(apiClient: apiClient),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final submitFinder = find.text('Find play ideas');
+        await tester.ensureVisible(submitFinder);
+        await tester.tap(submitFinder);
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('Thunderstorm alert'), findsOneWidget);
+        await tester.tap(find.text('Switch to indoor ideas'));
+        await tester.pumpAndSettle();
+
+        expect(sentSetting, PlaySetting.indoor);
       },
     );
   });
